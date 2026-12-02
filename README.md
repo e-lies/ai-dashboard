@@ -68,6 +68,17 @@ Le bouton **Mettre à jour les données**, sur la page d'un jeu de données, rem
 - Les valeurs sont converties selon le schéma actuel ; celles qui ne peuvent pas l'être deviennent vides. Une confirmation résume le nombre de lignes, les colonnes ignorées et les valeurs non convertibles avant le remplacement, qui est irréversible.
 - Les statistiques des colonnes sont recalculées, et les valeurs proposées dans les filtres et vérifiées par le chatbot sont rafraîchies.
 
+## Dossiers surveillés
+
+La page **Dossiers surveillés** permet d'ajouter des dossiers (avec ou sans sous-dossiers) que l'application parcourt chaque minute tant qu'elle est ouverte et visible, ainsi qu'à chaque retour sur l'onglet (`web/src/lib/watch.ts`, `web/src/lib/watcher.ts`). Les fichiers sont lus par le navigateur (API d'accès aux fichiers de **Chrome et Edge** ; Firefox n'est pas pris en charge) et ne transitent par aucun serveur.
+
+- **Nouveau fichier** (Excel ou CSV, hors fichiers temporaires `~$…`) : un **brouillon** apparaît dans la barre latérale. Il s'ouvre dans l'assistant d'import ; les réglages (onglet, ligne d'en-tête, schéma, nom) sont conservés d'une visite à l'autre. Une fois importé, le jeu de données reste lié à son fichier. Le brouillon peut aussi servir à mettre à jour un jeu existant, qui suit alors ce fichier. Un brouillon supprimé est ignoré jusqu'à la prochaine modification du fichier ; un brouillon dont le fichier disparaît est retiré.
+- **Fichier lié remplacé** : la mise à jour des données (voir ci-dessus) est appliquée **automatiquement** si toutes les colonnes du schéma sont présentes et qu'aucune valeur n'est rejetée. Avec des valeurs non convertibles, ou un fichier sans ligne, elle **attend une validation** sur la page du jeu. S'il manque des colonnes, elle est **refusée**. Chaque version d'un fichier n'est traitée qu'une fois.
+- **Fichier lié disparu** : le jeu et ses données sont conservés, et marqués « source introuvable » jusqu'au retour du fichier. « Ne plus suivre » détache un jeu de son fichier.
+- Un fichier modifié depuis moins de 5 secondes est laissé pour l'analyse suivante (copie en cours). Le parcours est plafonné à 2 000 fichiers et 6 niveaux de sous-dossiers.
+- Le navigateur conserve les dossiers choisis, mais redemande l'autorisation de les lire à chaque session : un clic sur « Autoriser l'accès » suffit. Un badge dans la barre latérale signale les brouillons, les mises à jour à valider et les autorisations manquantes. Un journal garde les 200 derniers événements.
+- La surveillance ne fonctionne que pendant que l'application est ouverte : les changements survenus entre-temps sont traités à la réouverture. Chaque utilisateur surveille ses propres dossiers, pour ses propres données.
+
 ## Export et import de dashboards
 
 Le bouton **Exporter** d'un dashboard télécharge un fichier `.tqdash.json` : nom, filtres, widgets et leurs paramètres (y compris le SQL des réponses épinglées), ainsi que le nom et le type des colonnes utilisées. Il ne contient aucune ligne de données ni statistique, mais les valeurs saisies dans les filtres y figurent ; une confirmation est demandée si un filtre porte sur une colonne sensible.

@@ -1,13 +1,21 @@
 /**
  * Assistant d'import : fichier → onglet et ligne d'en-tête → profilage
  * (heuristique, puis IA locale si elle est configurée) → validation du schéma → chargement.
+ *
+ * Avec `draft`, il reprend un nouveau fichier détecté dans un dossier surveillé : le fichier est lu
+ * dans ce dossier, les réglages sont conservés d'une visite à l'autre, et le jeu publié reste lié au
+ * fichier (ses remplacements mettront les données à jour). Le brouillon peut aussi servir à mettre à
+ * jour un jeu existant, qui devient alors lié à ce fichier.
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { ColumnSchema } from '../../../shared/types';
 import { api } from '../lib/api';
 import { buildDataset, profile, refineWithAi } from '../lib/importer';
 import { guessHeaderRow, readFile, toTable, type RawCell, type RawWorkbook } from '../lib/ingest';
-import { fmtInt } from '../lib/format';
+import { fmtInt, fmtLines } from '../lib/format';
+import { prepareRefresh } from '../lib/refresh';
+import type { DraftDataset } from '../lib/watch';
+import { useWatch } from '../lib/watcher';
 import { useApp } from '../store';
 import { SchemaEditor } from './SchemaEditor';
 
@@ -17,8 +25,12 @@ function cellText(v: RawCell): string {
   return String(v);
 }
 
-export function ImportWizard() {
-  const addDataset = useApp((s) => s.addDataset);
+export function ImportWizard({ draft }: { draft?: DraftDataset }) {
+  const { addDataset, replaceDatasetData, datasets, setView } = useApp();
+  const watch = useWatch();
+  /** Fichier lu (pour un brouillon : sa date et sa taille servent de référence au suivi). */
+  const [file, setFile] = useState<File | null>(null);
+  const [targetId, setTargetId] = useState('');
   const [wb, setWb] = useState<RawWorkbook | null>(null);
   const [sheetIdx, setSheetIdx] = useState(0);
   const [headerRow, setHeaderRow] = useState(0);
@@ -39,16 +51,77 @@ export function ImportWizard() {
   const sheet = wb?.sheets[sheetIdx];
   const table = useMemo(() => (sheet ? toTable(sheet.matrix, headerRow) : null), [sheet, headerRow]);
 
-  async function onFile(file: File) {
+  async function onFile(f: File, saved?: DraftDataset['saved']) {
     setError(null);
     setColumns(null);
     setBusy('Lecture du fichier…');
     try {
-      const book = await readFile(file);
+      const book = await readFile(f);
+      setFile(f);
       setWb(book);
-      setSheetIdx(0);
-      setHeaderRow(guessHeaderRow(book.sheets[0]?.matrix ?? []));
-      setName(file.name.replace(/\.[^.]+$/, ''));
+      const idx = saved && saved.sheetIdx < book.sheets.length ? saved.sheetIdx : 0;
+      const hr = saved ? saved.headerRow : guessHeaderRow(book.sheets[idx]?.matrix ?? []);
+      setSheetIdx(idx);
+      setHeaderRow(hr);
+      setName(saved?.name || f.name.replace(/\.[^.]+$/, ''));
+      // Schéma déjà vérifié lors d'une visite précédente : repris s'il correspond toujours aux en-têtes du fichier.
+      const headers = book.sheets[idx] ? toTable(book.sheets[idx]!.matrix, hr).headers : [];
+      if (saved?.columns.length && saved.columns.map((c) => c.name).join('\u0000') === headers.join('\u0000')) {
+        setColumns(saved.columns);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Brouillon : lecture du fichier dans le dossier surveillé, avec les réglages enregistrés.
+  const draftId = draft?.id;
+  useEffect(() => {
+    if (!draft) return;
+    watch
+      .draftFile(draft)
+      .then((f) => onFile(f, draft.saved))
+      .catch((e: Error) => setError(e.message));
+    // Relu seulement à l'ouverture du brouillon (ou si son fichier change).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId, draft?.lastModified]);
+
+  // Brouillon : les réglages sont conservés au fil des modifications.
+  useEffect(() => {
+    if (!draft || !columns) return;
+    void watch.saveDraft({ ...draft, saved: { name, sheetIdx, headerRow, columns } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [columns, name, sheetIdx, headerRow]);
+
+  /** Met à jour un jeu existant avec le fichier du brouillon ; le jeu devient lié à ce fichier. */
+  async function updateExisting() {
+    const target = datasets.find((d) => d.id === targetId);
+    if (!draft || !wb || !file || !target) return;
+    setError(null);
+    const plan = prepareRefresh(target, wb);
+    if (!plan.ok) {
+      setError(`Ce fichier ne contient pas toutes les colonnes de « ${target.name} ». Colonnes manquantes : ${plan.missing.join(', ')}.`);
+      return;
+    }
+    const lines = [
+      `Remplacer les données de « ${target.name} » (${fmtLines(target.rowCount)}) par celles de ce fichier (${fmtLines(plan.meta.rowCount)}) ?`,
+      plan.extra.length ? `\nColonnes ignorées (absentes du schéma) : ${plan.extra.join(', ')}.` : '',
+      plan.rejected.length
+        ? `\nValeurs non convertibles, qui seront vides :\n${plan.rejected.map((r) => `  ${r.column} : ${fmtInt(r.count)}`).join('\n')}`
+        : '',
+      '\nLe jeu suivra ensuite ce fichier : ses prochains remplacements mettront les données à jour.',
+    ];
+    if (!window.confirm(lines.join('\n'))) return;
+    setBusy('Mise à jour des données…');
+    try {
+      await replaceDatasetData(
+        { ...plan.meta, watchedFile: { folderId: draft.folderId, path: draft.path, lastModified: file.lastModified, size: file.size } },
+        plan.rows,
+      );
+      await watch.consumeDraft(draft.id);
+      setView({ kind: 'dataset', id: target.id });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -88,7 +161,14 @@ export function ImportWizard() {
       ) {
         return;
       }
-      await addDataset(built.meta, built.rows);
+      if (draft && file) {
+        // Jeu publié depuis un brouillon : il reste lié à son fichier.
+        const watchedFile = { folderId: draft.folderId, path: draft.path, lastModified: file.lastModified, size: file.size };
+        await addDataset({ ...built.meta, watchedFile }, built.rows);
+        await watch.consumeDraft(draft.id);
+      } else {
+        await addDataset(built.meta, built.rows);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -98,7 +178,31 @@ export function ImportWizard() {
 
   return (
     <div className="page">
-      <h2>Importer des données</h2>
+      {draft ? (
+        <div className="page-header">
+          <h2>Brouillon : {draft.name}</h2>
+          <button
+            className="danger"
+            onClick={async () => {
+              if (window.confirm('Supprimer ce brouillon ? Le fichier sera ignoré jusqu’à sa prochaine modification.')) {
+                await watch.deleteDraft(draft.id);
+                setView({ kind: 'folders' });
+              }
+            }}
+          >
+            Supprimer le brouillon
+          </button>
+        </div>
+      ) : (
+        <h2>Importer des données</h2>
+      )}
+      {draft && (
+        <p className="muted small">
+          Nouveau fichier détecté dans le dossier surveillé « {watch.folders.find((f) => f.id === draft.folderId)?.name} » :{' '}
+          {draft.path}. Vérifiez le schéma puis importez-le : le jeu de données restera lié à ce fichier, et ses
+          remplacements mettront les données à jour.
+        </p>
+      )}
       <p className="muted">
         Les données restent dans votre navigateur.{' '}
         {localModel
@@ -107,7 +211,32 @@ export function ImportWizard() {
         Le chatbot n’envoie au service infonuagique que le schéma : noms, types, rôles et descriptions des colonnes.
       </p>
 
-      <input type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      {!draft && (
+        <input type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      )}
+
+      {draft && wb && datasets.length > 0 && (
+        <section className="card">
+          <h4>Ou mettre à jour un jeu existant</h4>
+          <p className="muted small">
+            Si ce fichier est une nouvelle version d’un jeu de données existant, il peut le mettre à jour (toutes les
+            colonnes du jeu doivent y figurer). Le jeu suivra ensuite ce fichier.
+          </p>
+          <div className="row">
+            <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+              <option value="">— choisir un jeu de données —</option>
+              {datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            <button disabled={!targetId || !!busy} onClick={() => void updateExisting()}>
+              Mettre à jour ce jeu
+            </button>
+          </div>
+        </section>
+      )}
 
       {wb && sheet && table && (
         <section className="card">
@@ -157,7 +286,7 @@ export function ImportWizard() {
           </div>
 
           <p className="muted small">
-            {fmtInt(table.rows.length)} lignes · {table.headers.length} colonnes — aperçu :
+            {fmtLines(table.rows.length)} · {table.headers.length} colonnes — aperçu :
           </p>
           <div className="table-wrap">
             <table className="data">

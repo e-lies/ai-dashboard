@@ -152,3 +152,15 @@ button.th-sort:hover { background: #f2f4f7; }
 .sort-mark { color: var(--muted); font-size: 10px; }
 th[aria-sort='ascending'] .sort-mark, th[aria-sort='descending'] .sort-mark { color: var(--primary); }
 table.data th.num button.th-sort { justify-content: flex-end; }
+
+/* Surveillance de dossiers */
+.badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--primary-text); font-size: 11px; line-height: 18px; text-align: center; }
+.nav-item.draft { font-style: italic; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.watched-source, .pending-update { margin: 8px 0; padding: 8px 12px; border-radius: 6px; background: #eef4fc; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.watched-source.missing { background: #fef6e7; color: var(--warn); }
+.pending-update { display: block; background: #fef6e7; border-left: 3px solid var(--warn); }
+.pending-update p { margin: 0 0 6px; }
+.event-updated { color: #067647; }
+.event-refused, .event-error { color: var(--danger); }
+.event-pending, .event-missing { color: var(--warn); }

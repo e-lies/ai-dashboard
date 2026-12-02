@@ -60,6 +60,19 @@ export interface DatasetMeta {
   createdAt: string;
   /** Date du dernier remplacement des données par un nouveau fichier. */
   updatedAt?: string;
+  /** Fichier source dans un dossier surveillé : son remplacement met à jour les données. */
+  watchedFile?: WatchedFileRef;
+}
+
+export interface WatchedFileRef {
+  folderId: string;
+  /** Chemin relatif au dossier surveillé, avec « / » comme séparateur. */
+  path: string;
+  /** Date de modification (ms) et taille du fichier lors du dernier chargement. */
+  lastModified: number;
+  size: number;
+  /** Le fichier n'a pas été retrouvé lors de la dernière analyse du dossier. */
+  missing?: boolean;
 }
 
 /** Valeur brute d'une cellule après normalisation. */

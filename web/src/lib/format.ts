@@ -20,6 +20,11 @@ export function kpiText(v: CellValue | undefined, suffix?: string | null): strin
   return unit && v !== null && v !== undefined ? `${fmt(v)} ${unit}` : fmt(v);
 }
 
+/** « 1 ligne », « 2 lignes », « 0 ligne » (accord français : pluriel à partir de 2). */
+export function fmtLines(n: number): string {
+  return `${fmtInt(n)} ligne${Math.abs(n) >= 2 ? 's' : ''}`;
+}
+
 export function fmtInt(n: number): string {
   return new Intl.NumberFormat('fr-CA', { maximumFractionDigits: 0 }).format(n);
 }

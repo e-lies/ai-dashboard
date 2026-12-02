@@ -2,22 +2,54 @@ import { useEffect, useState } from 'react';
 import { DashboardView } from './components/DashboardView';
 import { DataTable } from './components/DataTable';
 import { DatasetView } from './components/DatasetView';
+import { FoldersView } from './components/FoldersView';
 import { ImportWizard } from './components/ImportWizard';
+import { SCAN_INTERVAL_MS, useWatch } from './lib/watcher';
 import { useApp } from './store';
+
+/** Délai minimal entre deux analyses déclenchées par un retour sur l'onglet. */
+const FOCUS_SCAN_MIN_MS = 15_000;
 
 export function App() {
   const { ready, init, datasets, dashboards, view, setView } = useApp();
+  const watch = useWatch();
   const [homeDatasetId, setHomeDatasetId] = useState<string | null>(null);
 
   useEffect(() => {
     void init();
   }, [init]);
 
+  // Surveillance des dossiers : au démarrage, à intervalle régulier tant que l'onglet est visible, et au retour sur l'onglet.
+  useEffect(() => {
+    if (!ready) return;
+    const { init: initWatch, scanAll } = useWatch.getState();
+    void initWatch().then(() => scanAll());
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void useWatch.getState().scanAll();
+    }, SCAN_INTERVAL_MS);
+    const onFocus = () => {
+      if (Date.now() - useWatch.getState().lastScanAt > FOCUS_SCAN_MIN_MS) void useWatch.getState().scanAll();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [ready]);
+
   if (!ready) return <p className="muted page">Chargement…</p>;
+
+  const pendingCount = watch.pending.filter((p) => datasets.some((d) => d.id === p.datasetId)).length;
+  const accessNeeded = watch.folders.filter((f) => watch.access[f.id] !== 'granted').length;
+  const watchBadge = watch.drafts.length + pendingCount + accessNeeded;
 
   let main;
   if (view.kind === 'import') main = <ImportWizard />;
-  else if (view.kind === 'dataset') {
+  else if (view.kind === 'folders') main = <FoldersView />;
+  else if (view.kind === 'draft') {
+    const draft = watch.drafts.find((d) => d.id === view.id);
+    main = draft ? <ImportWizard key={draft.id} draft={draft} /> : null;
+  } else if (view.kind === 'dataset') {
     const meta = datasets.find((d) => d.id === view.id);
     main = meta ? <DatasetView meta={meta} /> : null;
   } else if (view.kind === 'dashboard') {
@@ -79,6 +111,22 @@ export function App() {
           </button>
         ))}
 
+        {watch.drafts.length > 0 && (
+          <>
+            <h5>Brouillons</h5>
+            {watch.drafts.map((d) => (
+              <button
+                key={d.id}
+                className={`nav-item draft${view.kind === 'draft' && view.id === d.id ? ' active' : ''}`}
+                title={d.path}
+                onClick={() => setView({ kind: 'draft', id: d.id })}
+              >
+                {d.name}
+              </button>
+            ))}
+          </>
+        )}
+
         <h5>Dashboards</h5>
         {dashboards.length === 0 && <p className="muted small">Aucun</p>}
         {dashboards.map((d) => (
@@ -90,6 +138,22 @@ export function App() {
             {d.name}
           </button>
         ))}
+
+        <h5>Surveillance</h5>
+        <button
+          className={`nav-item${view.kind === 'folders' ? ' active' : ''}`}
+          onClick={() => setView({ kind: 'folders' })}
+          title={
+            accessNeeded
+              ? 'Des dossiers attendent votre autorisation de lecture'
+              : watch.scanning
+                ? 'Analyse en cours'
+                : undefined
+          }
+        >
+          Dossiers surveillés
+          {watchBadge > 0 && <span className="badge">{watchBadge}</span>}
+        </button>
       </nav>
       <main>{main}</main>
     </div>

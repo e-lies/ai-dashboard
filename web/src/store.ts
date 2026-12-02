@@ -9,7 +9,13 @@ import { dropDataset, forgetDashboardViews, isLoaded, loadDataset } from './lib/
 import { storage } from './lib/storage';
 import { forgetDistinctValues } from './lib/valueMatch';
 
-type View = { kind: 'home' } | { kind: 'import' } | { kind: 'dataset'; id: string } | { kind: 'dashboard'; id: string };
+type View =
+  | { kind: 'home' }
+  | { kind: 'import' }
+  | { kind: 'dataset'; id: string }
+  | { kind: 'dashboard'; id: string }
+  | { kind: 'folders' }
+  | { kind: 'draft'; id: string };
 
 interface AppState {
   ready: boolean;
@@ -76,8 +82,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   async addDataset(meta, rows) {
-    await storage.saveDataset(meta, rows);
+    // DuckDB d'abord : si le chargement échoue, rien n'est enregistré (pas de jeu à moitié importé, ni de doublon au nouvel essai).
     await loadDataset(meta, rows);
+    await storage.saveDataset(meta, rows);
     set((s) => ({ datasets: [meta, ...s.datasets], view: { kind: 'dataset', id: meta.id } }));
   },
 

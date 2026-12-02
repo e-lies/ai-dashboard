@@ -6,6 +6,7 @@
 import { createStore, del, get, keys, set } from 'idb-keyval';
 import type { CellValue, DashboardSpec, DatasetMeta } from '../../../shared/types';
 import type { ChatThread } from './chatThreads';
+import type { DraftDataset, FileState, PendingUpdate, WatchedFolder, WatchEvent } from './watch';
 
 const store = createStore('tq-dashboard', 'kv');
 
@@ -14,6 +15,10 @@ const K = {
   rows: (id: string) => `dataset:rows:${id}`,
   dash: (id: string) => `dashboard:${id}`,
   thread: (dashboardId: string, id: string) => `thread:${dashboardId}:${id}`,
+  folder: (id: string) => `watch:folder:${id}`,
+  file: (folderId: string, path: string) => `watch:file:${folderId}\u0000${path}`,
+  draft: (id: string) => `watch:draft:${id}`,
+  pending: (datasetId: string) => `watch:pending:${datasetId}`,
 };
 
 async function listByPrefix<T>(prefix: string): Promise<T[]> {
@@ -47,4 +52,25 @@ export const storage = {
   saveThread: (t: ChatThread) => set(K.thread(t.dashboardId, t.id), t, store),
   listThreads: (dashboardId: string) => listByPrefix<ChatThread>(`thread:${dashboardId}:`),
   deleteThread: (dashboardId: string, id: string) => del(K.thread(dashboardId, id), store),
+
+  // Surveillance de dossiers. Les poignées de dossier (FileSystemDirectoryHandle) se conservent dans IndexedDB ;
+  // l'autorisation de lecture, elle, doit être redonnée par l'utilisateur à chaque session.
+  saveFolder: (f: WatchedFolder) => set(K.folder(f.id), f, store),
+  listFolders: () => listByPrefix<WatchedFolder>('watch:folder:'),
+  async deleteFolder(id: string) {
+    await del(K.folder(id), store);
+    const prefixes = [`watch:file:${id}\u0000`];
+    const all = (await keys(store)).filter((k): k is string => typeof k === 'string' && prefixes.some((p) => k.startsWith(p)));
+    await Promise.all(all.map((k) => del(k, store)));
+  },
+  saveFileState: (s: FileState) => set(K.file(s.folderId, s.path), s, store),
+  listFileStates: () => listByPrefix<FileState>('watch:file:'),
+  saveDraft: (d: DraftDataset) => set(K.draft(d.id), d, store),
+  listDrafts: () => listByPrefix<DraftDataset>('watch:draft:'),
+  deleteDraft: (id: string) => del(K.draft(id), store),
+  savePending: (p: PendingUpdate) => set(K.pending(p.datasetId), p, store),
+  listPending: () => listByPrefix<PendingUpdate>('watch:pending:'),
+  deletePending: (datasetId: string) => del(K.pending(datasetId), store),
+  saveEvents: (events: WatchEvent[]) => set('watch:events', events, store),
+  loadEvents: async () => (await get<WatchEvent[]>('watch:events', store)) ?? [],
 };

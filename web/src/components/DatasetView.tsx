@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import type { DatasetMeta } from '../../../shared/types';
-import { fmtInt } from '../lib/format';
+import { fmtInt, fmtLines } from '../lib/format';
 import { readFile } from '../lib/ingest';
 import { prepareRefresh } from '../lib/refresh';
 import { importDashboard, parseDashboardFile } from '../lib/transfer';
+import { useWatch, watchedLabel } from '../lib/watcher';
 import { useApp } from '../store';
 import { SchemaEditor } from './SchemaEditor';
 import { ChatPanel } from './ChatPanel';
@@ -18,6 +19,8 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const dataInput = useRef<HTMLInputElement>(null);
   const [refresh, setRefresh] = useState<{ busy?: string; error?: string; done?: string } | null>(null);
+  const watch = useWatch();
+  const pending = watch.pending.find((p) => p.datasetId === meta.id);
 
   /**
    * Remplace les lignes par celles d'un nouveau fichier. Refusé si une colonne du schéma manque ;
@@ -36,7 +39,7 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
         return;
       }
       const details = [
-        `Remplacer les ${fmtInt(meta.rowCount)} lignes actuelles par les ${fmtInt(plan.meta.rowCount)} lignes de « ${file.name} »` +
+        `Remplacer les données actuelles (${fmtLines(meta.rowCount)}) par celles de « ${file.name} » (${fmtLines(plan.meta.rowCount)})` +
           `${plan.meta.sheetName ? ` (onglet ${plan.meta.sheetName})` : ''} ?`,
         plan.extra.length ? `\nColonnes du fichier ignorées (absentes du schéma) : ${plan.extra.join(', ')}.` : '',
         plan.rejected.length
@@ -56,7 +59,7 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
       }
       setRefresh({ busy: 'Chargement des nouvelles données…' });
       await replaceDatasetData(plan.meta, plan.rows);
-      setRefresh({ done: `Données mises à jour : ${fmtInt(plan.meta.rowCount)} lignes, depuis « ${file.name} ».` });
+      setRefresh({ done: `Données mises à jour : ${fmtLines(plan.meta.rowCount)}, depuis « ${file.name} ».` });
     } catch (e) {
       setRefresh({ error: e instanceof Error ? e.message : String(e) });
     }
@@ -130,7 +133,7 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
         </div>
         <p className="muted small">
           {meta.fileName}
-          {meta.sheetName ? ` · ${meta.sheetName}` : ''} · {fmtInt(meta.rowCount)} lignes · importé le{' '}
+          {meta.sheetName ? ` · ${meta.sheetName}` : ''} · {fmtLines(meta.rowCount)} · importé le{' '}
           {new Date(meta.createdAt).toLocaleDateString('fr-CA')}
           {meta.updatedAt && ` · mis à jour le ${new Date(meta.updatedAt).toLocaleDateString('fr-CA')}`}
         </p>
@@ -141,6 +144,61 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
           </p>
         )}
         {refresh?.done && <p className="success" role="status">{refresh.done}</p>}
+
+        {meta.watchedFile && (
+          <div className={`watched-source${meta.watchedFile.missing ? ' missing' : ''}`}>
+            <span>
+              {meta.watchedFile.missing ? 'Fichier source introuvable : ' : 'Fichier surveillé : '}
+              <strong>{watchedLabel(meta.watchedFile, watch.folders)}</strong>
+              {meta.watchedFile.missing
+                ? ' — les données actuelles sont conservées.'
+                : ' — ses remplacements mettent les données à jour automatiquement.'}
+            </span>
+            <button
+              className="link"
+              onClick={() =>
+                window.confirm('Ne plus suivre ce fichier ? Les données actuelles sont conservées.') &&
+                void watch.unlinkDataset(meta.id)
+              }
+            >
+              Ne plus suivre
+            </button>
+          </div>
+        )}
+
+        {pending && (
+          <div className="pending-update" role="status">
+            <p>
+              <strong>Nouvelle version du fichier à valider</strong> ({pending.path}, détectée le{' '}
+              {new Date(pending.detectedAt).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })}) :{' '}
+              {fmtLines(pending.rowCount)}
+              {pending.rowCount === 0 && ' — le fichier ne contient aucune ligne'}.
+            </p>
+            {pending.rejected.length > 0 && (
+              <p className="small">
+                Valeurs non convertibles, qui seront vides :{' '}
+                {pending.rejected.map((r) => `${r.column} (${fmtInt(r.count)})`).join(', ')}.
+              </p>
+            )}
+            <div className="row">
+              <button
+                className="primary"
+                onClick={async () => {
+                  setRefresh({ busy: 'Chargement de la nouvelle version…' });
+                  try {
+                    await watch.applyPending(meta.id);
+                    setRefresh({ done: 'Nouvelle version appliquée.' });
+                  } catch (e) {
+                    setRefresh({ error: (e as Error).message });
+                  }
+                }}
+              >
+                Appliquer la mise à jour
+              </button>
+              <button onClick={() => void watch.dismissPending(meta.id)}>Ignorer cette version</button>
+            </div>
+          </div>
+        )}
         {importError && (
           <p className="error" role="alert">
             Import impossible : {importError}
