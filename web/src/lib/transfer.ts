@@ -57,6 +57,7 @@ const WidgetZ = z.object({
   query: QueryZ,
   sql: z.string().max(20000).nullable().optional(),
   span: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  height: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   subtitle: z.string().max(300).nullable().optional(),
   suffix: z.string().max(20).nullable().optional(),
 });
@@ -130,7 +131,8 @@ export function exportDashboard(d: DashboardSpec, meta: DatasetMeta, now = new D
       // Uniquement la structure des colonnes utilisées : ni statistiques ni valeurs.
       columns: meta.columns.filter((c) => used.has(c.id)).map(({ id, name, type, role }) => ({ id, name, type, role })),
     },
-    dashboard: { id: d.id, name: d.name, globalFilters: d.globalFilters, widgets: d.widgets },
+    // Le lien vers la discussion d'origine (locale à ce navigateur) n'est pas exporté.
+    dashboard: { id: d.id, name: d.name, globalFilters: d.globalFilters, widgets: d.widgets.map(({ origin: _, ...w }) => w) },
   };
 }
 

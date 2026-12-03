@@ -119,6 +119,44 @@ export const ChatPlanRequest = z
   .strict();
 export type ChatPlanRequest = z.infer<typeof ChatPlanRequest>;
 
+/** Création d'une colonne calculée : l'IA infonuagique ne reçoit que le schéma et la demande, jamais de valeurs. */
+export const ColumnPlanRequest = z
+  .object({
+    table: z.string().max(100),
+    columns: z.array(ChatColumnContext).max(1000),
+    target: z.object({ name: z.string().min(1).max(100), type: columnType }).strict(),
+    history: z.array(ChatTurn).max(20).default([]),
+    /** Message de l'utilisateur : la description du calcul, puis ses précisions ou demandes de modification. */
+    request: z.string().min(1).max(2000),
+    /** Échec de la proposition précédente (message expurgé des valeurs des données). */
+    previousError: z
+      .object({ kind: z.enum(['sql', 'js']), expression: z.string().max(20000), error: z.string().max(2000) })
+      .nullable()
+      .default(null),
+  })
+  .strict();
+export type ColumnPlanRequest = z.infer<typeof ColumnPlanRequest>;
+
+export const ColumnPlanResponse = z.object({
+  kind: z
+    .enum(['sql', 'js', 'clarify', 'unanswerable'])
+    .describe(
+      'sql : expression SQL produite (à privilégier). js : fonction JavaScript, seulement si une expression SQL ne peut pas ' +
+        'faire le calcul. clarify : une précision de l’utilisateur est nécessaire. unanswerable : calcul impossible avec ces colonnes.',
+    ),
+  expression: z
+    .string()
+    .nullable()
+    .describe('kind=sql : une expression DuckDB (pas une requête complète). kind=js : le corps de la fonction. null sinon.'),
+  message: z
+    .string()
+    .describe(
+      'kind=sql ou js : une phrase qui décrit le calcul, sans chiffre. kind=clarify : la question de précision. ' +
+        'kind=unanswerable : pourquoi le calcul est impossible.',
+    ),
+});
+export type ColumnPlanResponse = z.infer<typeof ColumnPlanResponse>;
+
 export const ChatPlanResponse = z.object({
   kind: z
     .enum(['sql', 'clarify', 'unanswerable'])

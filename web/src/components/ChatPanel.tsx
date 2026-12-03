@@ -117,12 +117,35 @@ type Outcome = { plan: Plan; result: QueryResult } | null;
  * Sur un dashboard, le chat interroge la vue filtrée du dashboard : il répond selon les filtres actifs,
  * et ses réponses épinglées suivent ensuite ces filtres. Sans dashboard, il interroge le jeu complet.
  */
-export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: DashboardSpec }) {
+/** Demande d'ouverture du chat sur le message d'origine d'un widget épinglé (clic sur son titre). */
+export interface ChatFocus {
+  threadId?: string;
+  messageId?: string;
+  /** Widgets épinglés avant le lien d'origine : leur message est retrouvé par son SQL. */
+  sql?: string | null;
+  /** Change à chaque clic, pour rouvrir même si la cible est la même. */
+  nonce: number;
+}
+
+export function ChatPanel({
+  meta,
+  dashboard,
+  focus,
+  onFocusDone,
+}: {
+  meta: DatasetMeta;
+  dashboard?: DashboardSpec;
+  focus?: ChatFocus;
+  /** Appelé une fois la demande traitée, pour qu'elle ne soit pas rejouée à la prochaine ouverture du chat. */
+  onFocusDone?(): void;
+}) {
   const ensureLoaded = useApp((s) => s.ensureLoaded);
   const upsertWidget = useApp((s) => s.upsertWidget);
   const [messages, setMessages] = useState<Message[]>(NO_MESSAGES);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Messages épinglés pendant cette session, avec le type de widget obtenu. */
+  const [pinned, setPinned] = useState<Record<string, string>>({});
   const endRef = useRef<HTMLDivElement>(null);
   const { width, handleProps } = useChatWidth();
 
@@ -137,10 +160,45 @@ export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: 
   const dirty = messages !== savedMessages && messages.length > 0;
   const dashboardId = dashboard?.id;
 
+  const [threadsLoaded, setThreadsLoaded] = useState(false);
   useEffect(() => {
     if (!dashboardId) return;
-    storage.listThreads(dashboardId).then((t) => setThreads(sortThreads(t)), () => setThreads([]));
+    setThreadsLoaded(false);
+    storage
+      .listThreads(dashboardId)
+      .then((t) => setThreads(sortThreads(t)), () => setThreads([]))
+      .finally(() => setThreadsLoaded(true));
   }, [dashboardId]);
+
+  // Ouverture sur le message d'origine d'un widget : la discussion est affichée, puis le message mis en évidence.
+  const handledFocus = useRef<number | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focus || !threadsLoaded || handledFocus.current === focus.nonce) return;
+    handledFocus.current = focus.nonce;
+    onFocusDone?.();
+    const matches = (m: Message) => (focus.messageId ? m.id === focus.messageId : !!focus.sql && m.sql === focus.sql);
+    // D'abord la discussion affichée, puis les discussions enregistrées.
+    let target = !focus.threadId || current?.id === focus.threadId ? messages.find(matches) : undefined;
+    if (!target) {
+      const thread = threads.find((t) => (!focus.threadId || t.id === focus.threadId) && t.messages.some(matches));
+      if (!thread) {
+        setThreadError('La discussion d’origine de ce widget a été supprimée ou n’a pas été enregistrée.');
+        return;
+      }
+      if (!canLeave()) return;
+      show(thread);
+      target = thread.messages.find(matches)!;
+    }
+    setHighlight(target.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, threadsLoaded, threads]);
+  useEffect(() => {
+    if (!highlight) return;
+    document.querySelector(`[data-msg="${CSS.escape(highlight)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const t = setTimeout(() => setHighlight(null), 2500);
+    return () => clearTimeout(t);
+  }, [highlight]);
 
   /** Avant de quitter la discussion affichée : confirmation si des messages ne sont pas enregistrés. */
   const canLeave = () =>
@@ -165,18 +223,19 @@ export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: 
     show(threads.find((t) => t.id === id) ?? null);
   }
 
-  async function persist(thread: ChatThread) {
+  async function persist(thread: ChatThread): Promise<boolean> {
     try {
       await storage.saveThread(thread);
     } catch (e) {
       setThreadError(`Enregistrement impossible : ${(e as Error).message}`);
-      return;
+      return false;
     }
     setThreads((prev) => sortThreads([thread, ...prev.filter((t) => t.id !== thread.id)]));
     setCurrent(thread);
     setSavedMessages(thread.messages);
     setNaming(null);
     setThreadError(null);
+    return true;
   }
 
   function save() {
@@ -482,16 +541,32 @@ export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: 
     isStale(m, { dataUpdatedAt: meta.updatedAt, filters: filterLabels, savedAt: current?.updatedAt }),
   ).length;
 
+  /**
+   * Épingle une réponse. Le widget garde un lien vers son message, pour rouvrir la discussion à cet endroit depuis
+   * son titre : la discussion est donc enregistrée à ce moment (sous un nom par défaut si elle ne l'était pas).
+   */
   async function pin(m: Message) {
-    if (!m.sql || !dashboard) return;
-    await upsertWidget(dashboard.id, {
+    if (!m.sql || !dashboardId) return;
+    const now = new Date().toISOString();
+    const thread: ChatThread = current
+      ? { ...current, messages, updatedAt: now }
+      : { id: nanoid(10), dashboardId, name: defaultThreadName(messages), messages, createdAt: now, updatedAt: now };
+    if (!(await persist(thread))) return;
+    await upsertWidget(dashboardId, {
       id: nanoid(8),
       title: m.question ?? 'Réponse du chatbot',
       kind: m.chart ?? 'table',
       span: 2,
       sql: m.sql,
       query: { datasetId: meta.id, filters: [], groupBy: [], measures: [] },
+      origin: { threadId: thread.id, messageId: m.id },
     });
+    setPinned((p) => ({
+      ...p,
+      [m.id]: current
+        ? 'Épinglé. La discussion a été enregistrée : le titre du widget y ramène.'
+        : `Épinglé. La discussion a été enregistrée sous « ${thread.name} » : le titre du widget y ramène.`,
+    }));
   }
 
   return (
@@ -586,7 +661,8 @@ export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: 
         {messages.map((m) => (
           <div
             key={m.id}
-            className={`msg ${m.role}${m.error ? ' error' : ''}${m.unanswerable ? ' unanswerable' : ''}`}
+            data-msg={m.id}
+            className={`msg ${m.role}${m.error ? ' error' : ''}${m.unanswerable ? ' unanswerable' : ''}${highlight === m.id ? ' highlight' : ''}`}
           >
             {m.unanswerable && <div className="msg-label small">Impossible de répondre avec ces données</div>}
             <div className="msg-text">{m.text}</div>
@@ -622,11 +698,14 @@ export function ChatPanel({ meta, dashboard }: { meta: DatasetMeta; dashboard?: 
                   <summary>SQL exécuté</summary>
                   <pre className="sql">{m.sql}</pre>
                 </details>
-                {dashboard && (
-                  <button className="link" onClick={() => pin(m)}>
-                    Épingler au dashboard
-                  </button>
-                )}
+                {dashboard &&
+                  (pinned[m.id] ? (
+                    <p className="hint">{pinned[m.id]}</p>
+                  ) : (
+                    <button className="link" onClick={() => pin(m)}>
+                      Épingler au dashboard
+                    </button>
+                  ))}
               </>
             )}
           </div>

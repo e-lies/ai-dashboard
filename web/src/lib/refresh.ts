@@ -9,6 +9,7 @@
 import type { CellValue, ColumnSchema, DatasetMeta } from '../../../shared/types';
 import { normalizeText } from './fuzzy';
 import { guessHeaderRow, toTable, type RawTable, type RawWorkbook } from './ingest';
+import { baseColumns, computedColumns } from './computed';
 import { computeStats, normalizeRows } from './profile';
 
 /** Lignes examinées pour trouver la ligne d'en-tête (les fichiers ont parfois un titre au-dessus). */
@@ -97,15 +98,17 @@ export type RefreshPlan =
 
 /** Prépare le remplacement des lignes d'un jeu de données, sans rien modifier. */
 export function prepareRefresh(meta: DatasetMeta, wb: RawWorkbook, now = new Date()): RefreshPlan {
-  const { sheetName, table, match } = findSource(wb, meta.columns, meta.sheetName);
+  // Les colonnes calculées ne sont pas dans le fichier : elles sont recalculées au chargement des nouvelles lignes.
+  const base = baseColumns(meta);
+  const { sheetName, table, match } = findSource(wb, base, meta.sheetName);
   if (match.missing.length) return { ok: false, missing: match.missing, sheetName };
 
   // Colonnes remises dans l'ordre du schéma, pour la normalisation et le chargement.
   const ordered: RawTable = {
-    headers: meta.columns.map((c) => c.name),
+    headers: base.map((c) => c.name),
     rows: table.rows.map((r) => match.indexes.map((i) => r[i] ?? null)),
   };
-  const { rows, rejected } = normalizeRows(ordered, meta.columns);
+  const { rows, rejected } = normalizeRows(ordered, base);
 
   return {
     ok: true,
@@ -114,11 +117,11 @@ export function prepareRefresh(meta: DatasetMeta, wb: RawWorkbook, now = new Dat
       fileName: wb.fileName,
       sheetName,
       rowCount: rows.length,
-      columns: computeStats(rows, meta.columns),
+      columns: [...computeStats(rows, base), ...computedColumns(meta)],
       updatedAt: now.toISOString(),
     },
     rows,
-    rejected: meta.columns
+    rejected: base
       .map((c, i) => ({ column: c.name, count: rejected[i] ?? 0 }))
       .filter((r) => r.count > 0),
     extra: match.extra,

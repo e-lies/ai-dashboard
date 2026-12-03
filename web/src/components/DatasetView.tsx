@@ -4,15 +4,31 @@ import { fmtInt, fmtLines } from '../lib/format';
 import { readFile } from '../lib/ingest';
 import { prepareRefresh } from '../lib/refresh';
 import { importDashboard, parseDashboardFile } from '../lib/transfer';
+import { computedErrors } from '../lib/db';
 import { useWatch, watchedLabel } from '../lib/watcher';
 import { useApp } from '../store';
 import { SchemaEditor } from './SchemaEditor';
 import { ChatPanel } from './ChatPanel';
+import { ComputedColumnBuilder } from './ComputedColumnBuilder';
 import { DataTable } from './DataTable';
 
 export function DatasetView({ meta }: { meta: DatasetMeta }) {
-  const { updateDatasetMeta, replaceDatasetData, deleteDataset, createDashboard, addDashboard, dashboards, setView } =
-    useApp();
+  const {
+    updateDatasetMeta,
+    replaceDatasetData,
+    deleteDataset,
+    createDashboard,
+    addDashboard,
+    removeComputedColumn,
+    dashboards,
+    setView,
+  } = useApp();
+  const dataVersion = useApp((s) => s.dataVersion);
+  const [adding, setAdding] = useState(false);
+  const [schemaError, setSchemaError] = useState<string | null>(null);
+  // Relu à chaque rechargement des données (dataVersion) : erreurs de calcul des colonnes calculées.
+  const errors = computedErrors(meta.id);
+  void dataVersion;
   const linked = dashboards.filter((d) => d.datasetId === meta.id);
   const [showChat, setShowChat] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -221,14 +237,40 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
         )}
   
         <section className="card">
-          <h4>Schéma</h4>
-          <SchemaEditor columns={meta.columns} lockTypes onChange={(columns) => updateDatasetMeta({ ...meta, columns })} />
+          <div className="page-header">
+            <h4>Schéma</h4>
+          </div>
+          {schemaError && (
+            <p className="error" role="alert">
+              {schemaError}
+            </p>
+          )}
+          <SchemaEditor
+            columns={meta.columns}
+            lockTypes
+            computeErrors={errors}
+            onChange={(columns) => updateDatasetMeta({ ...meta, columns })}
+            onRemoveComputed={async (id) => {
+              const col = meta.columns.find((c) => c.id === id);
+              if (!col || !window.confirm(`Supprimer la colonne calculée « ${col.name} » ?`)) return;
+              setSchemaError(null);
+              try {
+                await removeComputedColumn(meta.id, id);
+              } catch (e) {
+                setSchemaError(`Suppression impossible : ${(e as Error).message}`);
+              }
+            }}
+          />
         </section>
+            <button className="primary" title="Ajouter une colonne calculée à partir des autres, décrite à l’IA" onClick={() => setAdding(!adding)}>
+                + Colonne calculée
+              </button>
+        {adding && <ComputedColumnBuilder meta={meta} onClose={() => setAdding(false)} />}
   
         <section className="card">
           <h4>Données</h4>
           {/* La clé inclut la date de mise à jour : le tableau repart de la première page avec les nouvelles lignes. */}
-          <DataTable key={`${meta.id}:${meta.updatedAt ?? ''}`} meta={meta} />
+          <DataTable key={`${meta.id}:${meta.updatedAt ?? ''}:${meta.columns.length}`} meta={meta} />
         </section>
       </div>
       {/* Sans dashboard : le chat répond sur le jeu complet, sans aucun filtre. */}

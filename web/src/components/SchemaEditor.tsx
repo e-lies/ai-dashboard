@@ -27,6 +27,10 @@ interface Props {
   /** Après l'import, le type n'est plus modifiable (les valeurs sont déjà converties). */
   lockTypes?: boolean;
   ambiguousDates?: Set<string>;
+  /** Suppression d'une colonne calculée (page d'un jeu de données). */
+  onRemoveComputed?(id: string): void;
+  /** Colonnes calculées dont le calcul a échoué au dernier chargement. */
+  computeErrors?: Map<string, string>;
 }
 
 export const DESCRIPTION_MAX = 500;
@@ -66,7 +70,7 @@ function DescriptionInput({ value, onSave }: { value: string; onSave(v: string |
   );
 }
 
-export function SchemaEditor({ columns, onChange, lockTypes, ambiguousDates }: Props) {
+export function SchemaEditor({ columns, onChange, lockTypes, ambiguousDates, onRemoveComputed, computeErrors }: Props) {
   const update = (id: string, patch: Partial<ColumnSchema>) =>
     onChange(columns.map((c) => (c.id === id ? { ...c, ...patch, source: 'user' } : c)));
 
@@ -89,10 +93,26 @@ export function SchemaEditor({ columns, onChange, lockTypes, ambiguousDates }: P
             <tr key={c.id}>
               <td className="col-name">
                 <strong>{c.name}</strong>
+                {c.computed && (
+                  <details className="computed-info small">
+                    <summary>
+                      Colonne calculée ({c.computed.kind === 'sql' ? 'SQL' : 'JavaScript'})
+                      {onRemoveComputed && (
+                        <button className="link danger-text" onClick={() => onRemoveComputed(c.id)}>
+                          Supprimer
+                        </button>
+                      )}
+                    </summary>
+                    <pre className="sql">{c.computed.expression}</pre>
+                  </details>
+                )}
+                {computeErrors?.get(c.id) && (
+                  <div className="error small">Calcul impossible (colonne vide) : {computeErrors.get(c.id)}</div>
+                )}
                 <DescriptionInput value={c.description ?? ''} onSave={(description) => update(c.id, { description })} />
               </td>
               <td>
-                <select disabled={lockTypes} value={c.type} onChange={(e) => update(c.id, { type: e.target.value as ColumnType })}>
+                <select disabled={lockTypes || !!c.computed} value={c.type} onChange={(e) => update(c.id, { type: e.target.value as ColumnType })}>
                   {TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -142,7 +162,7 @@ export function SchemaEditor({ columns, onChange, lockTypes, ambiguousDates }: P
                   <span className="muted">—</span>
                 )}
               </td>
-              <td className="small muted">{SOURCE_LABEL[c.source]}</td>
+              <td className="small muted">{c.computed ? 'calculée' : SOURCE_LABEL[c.source]}</td>
             </tr>
           ))}
         </tbody>

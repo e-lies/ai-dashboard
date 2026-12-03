@@ -5,6 +5,7 @@
 import { nanoid } from 'nanoid';
 import { useState } from 'react';
 import type { AggFn, ColumnSchema, DatasetMeta, Filter, GroupBy, Measure, TimeGrain, WidgetKind, WidgetSpec } from '../../../shared/types';
+import { HEIGHT_LABEL, HEIGHT_LEVELS, HEIGHT_PX, heightOf, type HeightLevel } from '../lib/layout';
 import { DEFAULT_GROUP_LIMIT, measureLabel } from '../lib/sql';
 import { FilterEditor } from './FilterEditor';
 import { WidgetView } from './WidgetView';
@@ -107,15 +108,19 @@ interface Props {
   meta: DatasetMeta;
   initial: WidgetSpec;
   globalFilters: Filter[];
+  /** Dashboard hôte : nécessaire à l'aperçu d'un widget épinglé dont le SQL interroge la vue filtrée du dashboard. */
+  dashboardId?: string;
   onSave(w: WidgetSpec): void;
   onCancel(): void;
 }
 
-export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }: Props) {
+export function WidgetBuilder({ meta, initial, globalFilters, dashboardId, onSave, onCancel }: Props) {
   const [w, setW] = useState<WidgetSpec>(initial);
   const q = w.query;
   const setQuery = (patch: Partial<WidgetSpec['query']>) => setW({ ...w, query: { ...q, ...patch } });
 
+  // Widget épinglé depuis le chat avec sa requête SQL : ni son type ni sa requête ne sont modifiables.
+  const sqlMode = !!w.sql;
   const rawMode = w.kind === 'table' && q.groupBy.length === 0 && q.measures.length === 0;
   const maxDims = maxGroups(w.kind);
   const singleMeasure = w.kind === 'pie' || w.kind === 'kpi';
@@ -144,16 +149,18 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
           <input value={w.title} onChange={(e) => setW({ ...w, title: e.target.value })} />
         </label>
 
-        <label>
-          Type
-          <select value={w.kind} onChange={(e) => setW(normalizeForKind({ ...w, kind: e.target.value as WidgetKind }, meta))}>
-            {KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!sqlMode && (
+          <label>
+            Type
+            <select value={w.kind} onChange={(e) => setW(normalizeForKind({ ...w, kind: e.target.value as WidgetKind }, meta))}>
+              {KINDS.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <label>
           Largeur
@@ -161,6 +168,17 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
             {[1, 2, 3, 4].map((n) => (
               <option key={n} value={n}>
                 {n} / 4
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Hauteur
+          <select value={heightOf(w)} onChange={(e) => setW({ ...w, height: Number(e.target.value) as HeightLevel })}>
+            {HEIGHT_LEVELS.map((n) => (
+              <option key={n} value={n}>
+                {HEIGHT_LABEL[n]}
               </option>
             ))}
           </select>
@@ -198,7 +216,15 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
           </label>
         )}
 
-        {w.kind === 'table' && (
+        {sqlMode && (
+          <p className="hint">
+            Ce widget a été épinglé depuis le chatbot : son titre, sa largeur et sa hauteur sont modifiables, mais pas son
+            type ni sa requête (visible sous l’aperçu). Cliquez sur son titre dans le dashboard pour retrouver la question
+            d’origine dans le chat.
+          </p>
+        )}
+
+        {!sqlMode && w.kind === 'table' && (
           <label className="inline">
             <input
               type="checkbox"
@@ -215,7 +241,7 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
           </label>
         )}
 
-        {rawMode ? (
+        {sqlMode ? null : rawMode ? (
           <fieldset>
             <legend>Colonnes affichées</legend>
             {meta.columns.map((c) => (
@@ -343,10 +369,12 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
           </>
         )}
 
-        <fieldset>
-          <legend>Filtres du widget</legend>
-          <FilterEditor meta={meta} filters={q.filters} onChange={(filters) => setQuery({ filters })} />
-        </fieldset>
+        {!sqlMode && (
+          <fieldset>
+            <legend>Filtres du widget</legend>
+            <FilterEditor meta={meta} filters={q.filters} onChange={(filters) => setQuery({ filters })} />
+          </fieldset>
+        )}
 
         <div className="actions">
           <button onClick={onCancel}>Annuler</button>
@@ -358,7 +386,7 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
 
       <div className="builder-preview">
         <h3>{w.title}</h3>
-        {w.kind === 'table' && (
+        {!sqlMode && w.kind === 'table' && (
           <p className="hint">Cliquez sur un en-tête de colonne pour définir le tri par défaut du tableau.</p>
         )}
         <WidgetView
@@ -366,7 +394,8 @@ export function WidgetBuilder({ meta, initial, globalFilters, onSave, onCancel }
           meta={meta}
           globalFilters={globalFilters}
           showSql
-          height={320}
+          dashboardId={dashboardId}
+          height={HEIGHT_PX[heightOf(w)]}
           onSortChange={(s) => setQuery({ sort: s ? [s] : undefined })}
         />
       </div>

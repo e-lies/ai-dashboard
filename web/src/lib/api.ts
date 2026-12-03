@@ -4,6 +4,8 @@ import type {
   ChatAnswerResponse,
   ChatPlanRequest,
   ChatPlanResponse,
+  ColumnPlanRequest,
+  ColumnPlanResponse,
   InferTypesRequest,
   InferTypesResponse,
 } from '../../../shared/contracts';
@@ -26,6 +28,9 @@ let capabilities: Promise<Capabilities> | null = null;
 export const api = {
   /** IA infonuagique : génération du SQL à partir du schéma. Aucune valeur des données n'est transmise. */
   chatPlan: (body: ChatPlanRequest) => post<ChatPlanRequest, ChatPlanResponse>('/api/chat/plan', body),
+
+  /** IA infonuagique : calcul d'une nouvelle colonne, à partir du schéma et de la demande. Aucune valeur n'est transmise. */
+  columnPlan: (body: ColumnPlanRequest) => post<ColumnPlanRequest, ColumnPlanResponse>('/api/column/plan', body),
 
   /** IA locale : analyse des colonnes (échantillons masqués). */
   inferTypes: (body: InferTypesRequest) => post<InferTypesRequest, InferTypesResponse>('/api/infer-types', body),

@@ -72,6 +72,7 @@ export function WidgetView({ widget, meta, globalFilters = [], height, showSql, 
         result={state.result}
         nDims={widget.sql ? undefined : widget.query.groupBy.length}
         height={height}
+        fill
         subtitle={widget.subtitle}
         suffix={widget.suffix}
         {...(specTable ? { sort, onSort: changeSort } : {})}

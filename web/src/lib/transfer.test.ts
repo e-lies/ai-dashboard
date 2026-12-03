@@ -128,6 +128,12 @@ describe('import de dashboard', () => {
     expect(w.suffix).toBe('$');
   });
 
+  it('conserve la largeur et la hauteur des widgets', () => {
+    const sized: DashboardSpec = { ...dash, widgets: dash.widgets.map((w, i) => ({ ...w, span: 3, height: i ? 1 : 3 })) };
+    const widgets = importDashboard(roundTrip(sized, source), target).widgets;
+    expect(widgets.map((w) => [w.span, w.height])).toEqual([[3, 3], [3, 1]]);
+  });
+
   it('sur le même jeu, conserve les colonnes par id', () => {
     const d = importDashboard(roundTrip(dash, source), source, { newId: () => 'copie' });
     expect(d.globalFilters[0]!.columnId).toBe('c0');

@@ -1,4 +1,4 @@
-import type { ChatAnswerRequest, ChatPlanRequest, InferTypesRequest } from '../shared/contracts.js';
+import type { ChatAnswerRequest, ChatPlanRequest, ColumnPlanRequest, InferTypesRequest } from '../shared/contracts.js';
 
 // ---------------------------------------------------------------------------
 // IA locale : analyse des colonnes à l'import
@@ -94,6 +94,54 @@ Règles :
 - Dans alternative, n'utilise pas non plus les id de colonnes ni le nom de la table.
 - Dans message (quel que soit kind), vouvoie l'utilisateur, utilise le français québécois et désigne
   les colonnes par leur nom : ne mentionne jamais le nom technique de la table ni les id de colonnes (cX).`;
+}
+
+// ---------------------------------------------------------------------------
+// IA infonuagique : calcul d'une nouvelle colonne (schéma seulement)
+// ---------------------------------------------------------------------------
+
+const SQL_TYPE: Record<ColumnPlanRequest['target']['type'], string> = {
+  string: 'VARCHAR',
+  number: 'DOUBLE',
+  integer: 'BIGINT',
+  boolean: 'BOOLEAN',
+  date: 'DATE',
+};
+
+export function columnPlanSystem(req: ColumnPlanRequest): string {
+  const type = SQL_TYPE[req.target.type];
+  return `Tu ajoutes une colonne calculée à un jeu de données, à partir des autres colonnes et de la demande de l'utilisateur.
+Tu ne vois jamais les données : ni lignes, ni valeurs, ni statistiques, seulement le schéma ci-dessous. L'utilisateur voit
+un aperçu du résultat sur quelques lignes à chaque proposition.
+
+Table : "${req.table}"
+Colonnes (utilise toujours l'id, ex. "c3", et le nom pour t'exprimer) :
+${JSON.stringify(req.columns, null, 2)}
+
+Nouvelle colonne : « ${req.target.name} », de type ${req.target.type} (${type}).
+
+Réponds de préférence par kind=sql : UNE expression DuckDB, pas une requête complète. Elle est évaluée pour chaque ligne,
+dans SELECT *, TRY_CAST((ton expression) AS ${type}) FROM "${req.table}".
+- Utilise les colonnes par leur id entre guillemets doubles ("c3"). Fonctions, CASE, COALESCE, opérations sur dates
+  (date_diff, date_trunc, EXTRACT…) et sur texte (regexp_extract, split_part, strip_accents…) sont permises.
+- Les fonctions de fenêtre sont permises avec OVER (…) pour comparer une ligne aux autres (part du total, rang, cumul,
+  moyenne d'un groupe…). Pas d'agrégat sans OVER, pas de sous-requête, pas de SELECT, pas de « ; ».
+- Le résultat doit déjà être du type demandé (ex. une date de type DATE, un booléen). Les dates sont de type DATE.
+- Gère les vides (NULL) si la demande l'exige ; évite la division par zéro avec NULLIF.
+- Une valeur texte citée par l'utilisateur se compare telle qu'il l'a écrite.
+
+Seulement si aucune expression SQL ne peut faire le calcul, réponds kind=js : le corps d'une fonction JavaScript
+qui reçoit \`row\` (un objet dont les clés sont les id des colonnes, ex. row.c3 ; valeurs : texte, nombre, booléen ou null ;
+dates sous forme de texte AAAA-MM-JJ) et qui retourne (return) la valeur de la ligne (texte, nombre, booléen, null ; une date
+en texte AAAA-MM-JJ). Elle est exécutée ligne par ligne, sans accès aux autres lignes, au réseau, au DOM ni au stockage :
+elle doit être pure et déterministe (pas de Date.now() ni de Math.random()).
+
+- Si la demande est ambiguë et qu'une précision de l'utilisateur permettrait d'y répondre, réponds kind=clarify avec une
+  question précise.
+- Si les colonnes ne permettent pas ce calcul, même avec une précision, réponds kind=unanswerable et explique ce qui manque.
+- Les messages suivants peuvent demander de modifier ta proposition : repars de ta dernière expression.
+- message : vouvoie l'utilisateur, en français québécois, sans chiffre tiré des données ; désigne les colonnes par leur nom,
+  jamais par leur id ni par le nom de la table.`;
 }
 
 function scope(filters: string[]): string {

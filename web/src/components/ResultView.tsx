@@ -14,6 +14,8 @@ interface Props {
   /** Nombre de colonnes de dimension en tête du résultat. Déduit si absent. */
   nDims?: number;
   height?: number;
+  /** Indicateur et tableau : occuper la hauteur `height` (widgets de dashboard), plutôt que leur taille naturelle (chat). */
+  fill?: boolean;
   /**
    * Tri piloté par le parent (tableaux) : le parent relance la requête triée, sur toutes les données.
    * Sans `onSort`, le tri se fait ici, sur les lignes du résultat affiché.
@@ -122,7 +124,7 @@ function buildOption(kind: WidgetKind, result: QueryResult, nDims: number) {
   };
 }
 
-export function ResultView({ kind, result, nDims, height = 280, sort: controlledSort, onSort, subtitle, suffix }: Props) {
+export function ResultView({ kind, result, nDims, height = 280, fill, sort: controlledSort, onSort, subtitle, suffix }: Props) {
   const dims = nDims ?? inferDims(result);
   const [localSort, setLocalSort] = useState<SortSpec | null>(null);
   const sort = onSort ? (controlledSort ?? null) : localSort;
@@ -138,8 +140,9 @@ export function ResultView({ kind, result, nDims, height = 280, sort: controlled
 
   if (kind === 'kpi') {
     const m = result.columns[dims] ?? result.columns[0];
+    // Valeur centrée dans la hauteur demandée (moins l'espace de l'en-tête) ; à la plus petite, taille naturelle.
     return (
-      <div className="kpi">
+      <div className="kpi" style={fill ? { minHeight: Math.max(0, height - 60) } : undefined}>
         <div className="kpi-value">{kpiText(m ? (result.rows[0]?.[m.key] ?? null) : null, suffix)}</div>
         <div className="kpi-label">{subtitle?.trim() || m?.label}</div>
       </div>
@@ -152,7 +155,8 @@ export function ResultView({ kind, result, nDims, height = 280, sort: controlled
   }
 
   return (
-    <div className="table-wrap" style={{ maxHeight: height + 120 }}>
+    // Dashboard : hauteur fixe, pour que le niveau choisi se voie même avec peu de lignes (défilement au-delà).
+    <div className="table-wrap" style={fill ? { height: height + 120 } : { maxHeight: height + 120 }}>
       <table className="data">
         <thead>
           <tr>

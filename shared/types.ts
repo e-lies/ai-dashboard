@@ -48,6 +48,21 @@ export interface ColumnSchema {
   sensitive: boolean;
   source: SchemaSource;
   stats?: ColumnStats;
+  /** Colonne calculée à partir des autres : absente du fichier, recalculée à chaque chargement des données. */
+  computed?: ComputedColumn;
+}
+
+/**
+ * Calcul d'une colonne, généré par l'IA à partir de la demande de l'utilisateur puis validé par lui.
+ * - sql : expression DuckDB évaluée pour chaque ligne (fonctions de fenêtre permises) ;
+ * - js  : corps d'une fonction `(row) => valeur`, exécuté dans un bac à sable sans réseau, si le SQL ne suffit pas.
+ */
+export interface ComputedColumn {
+  kind: 'sql' | 'js';
+  expression: string;
+  /** Demande de l'utilisateur (description du calcul), conservée pour mémoire. */
+  prompt: string;
+  createdAt: string;
 }
 
 export interface DatasetMeta {
@@ -180,6 +195,13 @@ export interface WidgetSpec {
   sql?: string | null;
   /** Largeur dans la grille (1 à 4 colonnes). */
   span?: 1 | 2 | 3 | 4;
+  /**
+   * Widget épinglé depuis le chat : discussion et message d'origine, rouverts en cliquant sur son titre.
+   * Lien local à ce navigateur : il n'est pas exporté.
+   */
+  origin?: { threadId: string; messageId: string };
+  /** Hauteur : 1 petite, 2 moyenne, 3 grande, 4 très grande. Absente : petite pour un indicateur, moyenne sinon. */
+  height?: 1 | 2 | 3 | 4;
   /** Indicateur : texte affiché sous la valeur. Absent ou vide : libellé de la mesure (ex. « Somme – Montant »). */
   subtitle?: string | null;
   /** Indicateur : unité affichée après la valeur, précédée d'une espace insécable (ex. « $ », « % », « kg »). */

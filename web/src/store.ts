@@ -4,8 +4,10 @@
  */
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
-import type { CellValue, DashboardSpec, DatasetMeta, Filter, WidgetSpec } from '../../shared/types';
-import { dropDataset, forgetDashboardViews, isLoaded, loadDataset } from './lib/db';
+import type { CellValue, ColumnSchema, DashboardSpec, DatasetMeta, Filter, WidgetSpec } from '../../shared/types';
+import { moveWidget as moveWidgetIn, resizeWidget as resizeWidgetIn, type WidgetSize } from './lib/layout';
+import { columnUsages } from './lib/computed';
+import { computedErrors, dropDataset, forgetDashboardViews, isLoaded, loadDataset } from './lib/db';
 import { storage } from './lib/storage';
 import { forgetDistinctValues } from './lib/valueMatch';
 
@@ -32,6 +34,10 @@ interface AppState {
   updateDatasetMeta(meta: DatasetMeta): Promise<void>;
   /** Remplace les lignes d'un jeu de données (même schéma) et recalcule tout ce qui en dépend. */
   replaceDatasetData(meta: DatasetMeta, rows: CellValue[][]): Promise<void>;
+  /** Ajoute une colonne calculée (validée par l'utilisateur) : elle est calculée sur toutes les lignes avant d'être enregistrée. */
+  addComputedColumn(datasetId: string, column: ColumnSchema): Promise<void>;
+  /** Supprime une colonne calculée ; refusé si un widget, un filtre ou une autre colonne calculée l'utilise. */
+  removeComputedColumn(datasetId: string, columnId: string): Promise<void>;
   deleteDataset(id: string): Promise<void>;
 
   createDashboard(datasetId: string, name: string): Promise<DashboardSpec>;
@@ -41,6 +47,10 @@ interface AppState {
   deleteDashboard(id: string): Promise<void>;
   upsertWidget(dashboardId: string, widget: WidgetSpec): Promise<void>;
   removeWidget(dashboardId: string, widgetId: string): Promise<void>;
+  /** Glisser-déposer : place le widget `activeId` à la position de `overId`. */
+  moveWidget(dashboardId: string, activeId: string, overId: string): Promise<void>;
+  /** Largeur (1 à 4 colonnes) et/ou hauteur (1 à 3) du widget dans la grille. */
+  resizeWidget(dashboardId: string, widgetId: string, size: WidgetSize): Promise<void>;
   setGlobalFilters(dashboardId: string, filters: Filter[]): Promise<void>;
 }
 
@@ -75,6 +85,8 @@ export const useApp = create<AppState>((set, get) => ({
         const rows = await storage.loadRows(datasetId);
         if (!meta || !rows) throw new Error('Jeu de données introuvable dans le stockage local.');
         await loadDataset(meta, rows);
+        // Une colonne calculée en échec est signalée sur la page du jeu, qui se met à jour avec dataVersion.
+        if (computedErrors(datasetId).size) set((s) => ({ dataVersion: s.dataVersion + 1 }));
       })().finally(() => loading.delete(datasetId));
       loading.set(datasetId, pending);
     }
@@ -91,6 +103,38 @@ export const useApp = create<AppState>((set, get) => ({
   async updateDatasetMeta(meta) {
     await storage.saveDatasetMeta(meta);
     set((s) => ({ datasets: s.datasets.map((d) => (d.id === meta.id ? meta : d)) }));
+  },
+
+  async addComputedColumn(datasetId, column) {
+    const meta = get().datasets.find((d) => d.id === datasetId);
+    const rows = await storage.loadRows(datasetId);
+    if (!meta || !rows) throw new Error('Jeu de données introuvable dans le stockage local.');
+    const next = { ...meta, columns: [...meta.columns, column] };
+    // DuckDB d'abord : un calcul qui échoue sur les données complètes n'est pas enregistré.
+    await loadDataset(next, rows);
+    const error = computedErrors(datasetId).get(column.id);
+    if (error) {
+      await loadDataset(meta, rows);
+      throw new Error(`Le calcul échoue sur les données complètes : ${error}`);
+    }
+    await storage.saveDatasetMeta(next);
+    forgetDistinctValues(datasetId);
+    forgetDashboardViews();
+    set((s) => ({ datasets: s.datasets.map((d) => (d.id === datasetId ? next : d)), dataVersion: s.dataVersion + 1 }));
+  },
+
+  async removeComputedColumn(datasetId, columnId) {
+    const meta = get().datasets.find((d) => d.id === datasetId);
+    const rows = await storage.loadRows(datasetId);
+    if (!meta || !rows) throw new Error('Jeu de données introuvable dans le stockage local.');
+    const usages = columnUsages(columnId, meta, get().dashboards);
+    if (usages.length) throw new Error(`Cette colonne est utilisée par ${usages.join(', ')}.`);
+    const next = { ...meta, columns: meta.columns.filter((c) => c.id !== columnId) };
+    await loadDataset(next, rows);
+    await storage.saveDatasetMeta(next);
+    forgetDistinctValues(datasetId);
+    forgetDashboardViews();
+    set((s) => ({ datasets: s.datasets.map((d) => (d.id === datasetId ? next : d)), dataVersion: s.dataVersion + 1 }));
   },
 
   async replaceDatasetData(meta, rows) {
@@ -155,6 +199,20 @@ export const useApp = create<AppState>((set, get) => ({
     const d = get().dashboards.find((x) => x.id === dashboardId);
     if (!d) return;
     await get().saveDashboard({ ...d, widgets: d.widgets.filter((w) => w.id !== widgetId) });
+  },
+
+  async moveWidget(dashboardId, activeId, overId) {
+    const d = get().dashboards.find((x) => x.id === dashboardId);
+    if (!d) return;
+    const widgets = moveWidgetIn(d.widgets, activeId, overId);
+    if (widgets !== d.widgets) await get().saveDashboard({ ...d, widgets });
+  },
+
+  async resizeWidget(dashboardId, widgetId, size) {
+    const d = get().dashboards.find((x) => x.id === dashboardId);
+    if (!d) return;
+    const widgets = resizeWidgetIn(d.widgets, widgetId, size);
+    if (widgets !== d.widgets) await get().saveDashboard({ ...d, widgets });
   },
 
   async setGlobalFilters(dashboardId, filters) {

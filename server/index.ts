@@ -6,6 +6,8 @@ import {
   ChatAnswerResponse,
   ChatPlanRequest,
   ChatPlanResponse,
+  ColumnPlanRequest,
+  ColumnPlanResponse,
   InferTypesRequest,
   InferTypesResponse,
   type Capabilities,
@@ -13,7 +15,14 @@ import {
 import { AnthropicProvider } from './llm/anthropic.js';
 import { LocalLLMUnavailableError, OllamaProvider } from './llm/ollama.js';
 import { LLMRefusalError, type LLMProvider } from './llm/provider.js';
-import { INFER_TYPES_SYSTEM, chatAnswerSystem, chatAnswerUser, chatPlanSystem, inferTypesUser } from './prompts.js';
+import {
+  INFER_TYPES_SYSTEM,
+  chatAnswerSystem,
+  chatAnswerUser,
+  chatPlanSystem,
+  columnPlanSystem,
+  inferTypesUser,
+} from './prompts.js';
 
 /** IA infonuagique : génération du SQL, à partir du schéma seulement. */
 function createSqlProvider(): LLMProvider {
@@ -107,6 +116,23 @@ app.post('/api/chat/plan', async (req) => {
     system: chatPlanSystem(body),
     messages,
     schema: ChatPlanResponse,
+    effort: 'medium',
+  });
+});
+
+// IA infonuagique : calcul d'une nouvelle colonne, à partir du schéma et de la demande seulement.
+app.post('/api/column/plan', async (req) => {
+  const body = ColumnPlanRequest.parse(req.body);
+  let content = body.request;
+  if (body.previousError) {
+    content +=
+      `\n\nTa proposition précédente (${body.previousError.kind}) a échoué.\n${body.previousError.expression}\n` +
+      `Erreur : ${body.previousError.error}\nCorrige-la.`;
+  }
+  return sqlLlm.structured({
+    system: columnPlanSystem(body),
+    messages: [...body.history, { role: 'user', content }],
+    schema: ColumnPlanResponse,
     effort: 'medium',
   });
 });
