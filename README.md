@@ -69,6 +69,23 @@ Le bouton **Mettre à jour les données**, sur la page d'un jeu de données, rem
 - Les valeurs sont converties selon le schéma actuel ; celles qui ne peuvent pas l'être deviennent vides. Une confirmation résume le nombre de lignes, les colonnes ignorées et les valeurs non convertibles avant le remplacement, qui est irréversible.
 - Les statistiques des colonnes sont recalculées, et les valeurs proposées dans les filtres et vérifiées par le chatbot sont rafraîchies.
 
+## Description et modification du schéma
+
+**Description du jeu de données** : sur la page d'un jeu, un champ libre décrit le jeu (contexte métier, sens des colonnes, règles). Elle est transmise à l'IA avec le schéma, pour le chatbot et les colonnes calculées, comme contexte : elle ne change pas les règles de l'IA. Comme les descriptions de colonnes, elle ne doit contenir aucune donnée réelle.
+
+**Modifier le schéma** (bouton sous le schéma, à côté de « + Colonne calculée ») permet de renommer des colonnes, d'en changer le type, le format de date, le rôle ou la description, ou d'en supprimer, avec un aperçu des conséquences avant d'appliquer (`web/src/lib/schemaChange.ts`) :
+
+- les ids des colonnes ne changent jamais, et ceux des colonnes supprimées ne sont jamais réutilisés ;
+- un renommage n'a aucun effet sur les dashboards ; l'en-tête d'origine est retenu, pour retrouver la colonne dans les prochains fichiers (sous l'un ou l'autre nom) ;
+- un changement de type convertit les valeurs déjà chargées ; celles qui ne se convertissent pas deviennent vides (leur nombre est indiqué avant d'appliquer) ;
+- **+ Colonnes depuis un fichier** ajoute des colonnes absentes du schéma (type détecté automatiquement) : le fichier doit contenir toutes les colonnes actuelles, et ses lignes remplacent les lignes actuelles.
+
+Une colonne supprimée peut être **restaurée** depuis l'éditeur (section « Colonnes supprimées ») : ses valeurs sont conservées à part dans IndexedDB, et elle reprend sa place et son id d'origine, ce qui rend de nouveau valides les widgets et filtres qui l'utilisaient. C'est possible tant que les lignes n'ont pas été remplacées par un nouveau fichier ; ensuite, ou pour une colonne supprimée avant cette fonction, « + Colonnes depuis un fichier » la reconnaît par son nom et la restaure de même, avec les valeurs du fichier.
+
+Les dashboards ne sont jamais modifiés automatiquement (`web/src/lib/validity.ts`). Un widget qui utilise une colonne supprimée, ou dont le type ne convient plus (ex. une somme sur une colonne devenue texte), est marqué **obsolète** : il n'est plus calculé et explique pourquoi. Un filtre de dashboard qui ne correspond plus est **ignoré** dans les calculs et signalé, avec un bouton pour le retirer. Un bandeau en haut du dashboard en fait le compte. Les widgets du chatbot dont la requête utilise une colonne dont le type change sont signalés « à vérifier » dans l'aperçu.
+
+**Cloner** crée une copie indépendante d'un jeu (schéma, colonnes calculées, description et lignes), sans ses dashboards ni son lien avec un dossier surveillé, pour expérimenter un autre schéma sans toucher à l'original.
+
 ## Colonnes calculées
 
 Sur la page d'un jeu de données, **+ Colonne calculée** ouvre un petit chatbot : on donne un nom, un type et on décrit le calcul. L'IA infonuagique (route `/api/column/plan`) ne reçoit que le schéma (noms, types, rôles et descriptions des colonnes) et la demande, jamais de valeurs. Elle répond par :

@@ -7,11 +7,12 @@ import { create } from 'zustand';
 import type { CellValue, ColumnSchema, DashboardSpec, DatasetMeta, Filter, WidgetSpec } from '../../shared/types';
 import { moveWidget as moveWidgetIn, resizeWidget as resizeWidgetIn, type WidgetSize } from './lib/layout';
 import { columnUsages } from './lib/computed';
+import { cloneMeta, restoreColumn, type SchemaChange } from './lib/schemaChange';
 import { computedErrors, dropDataset, forgetDashboardViews, isLoaded, loadDataset } from './lib/db';
 import { storage } from './lib/storage';
 import { forgetDistinctValues } from './lib/valueMatch';
 
-type View =
+export type View =
   | { kind: 'home' }
   | { kind: 'import' }
   | { kind: 'dataset'; id: string }
@@ -36,6 +37,12 @@ interface AppState {
   replaceDatasetData(meta: DatasetMeta, rows: CellValue[][]): Promise<void>;
   /** Ajoute une colonne calculée (validée par l'utilisateur) : elle est calculée sur toutes les lignes avant d'être enregistrée. */
   addComputedColumn(datasetId: string, column: ColumnSchema): Promise<void>;
+  /** Applique une modification du schéma, en conservant les valeurs des colonnes supprimées pour pouvoir les restaurer. */
+  commitSchemaChange(change: SchemaChange): Promise<void>;
+  /** Restaure une colonne supprimée, avec ses valeurs conservées et son id d'origine. */
+  restoreRemovedColumn(datasetId: string, columnId: string): Promise<void>;
+  /** Copie indépendante d'un jeu (schéma, colonnes calculées, description et lignes), sans ses dashboards. */
+  cloneDataset(datasetId: string): Promise<void>;
   /** Supprime une colonne calculée ; refusé si un widget, un filtre ou une autre colonne calculée l'utilise. */
   removeComputedColumn(datasetId: string, columnId: string): Promise<void>;
   deleteDataset(id: string): Promise<void>;
@@ -121,6 +128,30 @@ export const useApp = create<AppState>((set, get) => ({
     forgetDistinctValues(datasetId);
     forgetDashboardViews();
     set((s) => ({ datasets: s.datasets.map((d) => (d.id === datasetId ? next : d)), dataVersion: s.dataVersion + 1 }));
+  },
+
+  async commitSchemaChange(change) {
+    // Les valeurs supprimées d'abord : si leur enregistrement échoue, le schéma n'est pas modifié.
+    await Promise.all(change.removedValues.map((r) => storage.saveRemovedValues(change.meta.id, r.id, r.values)));
+    await get().replaceDatasetData(change.meta, change.rows);
+  },
+
+  async restoreRemovedColumn(datasetId, columnId) {
+    const meta = get().datasets.find((d) => d.id === datasetId);
+    const rows = await storage.loadRows(datasetId);
+    const values = await storage.loadRemovedValues(datasetId, columnId);
+    if (!meta || !rows) throw new Error('Jeu de données introuvable dans le stockage local.');
+    if (!values) throw new Error('Les valeurs de cette colonne n’ont pas été conservées : rechargez un fichier qui la contient.');
+    const restored = restoreColumn(meta, rows, columnId, values);
+    await get().replaceDatasetData(restored.meta, restored.rows);
+    await storage.deleteRemovedValues(datasetId, columnId);
+  },
+
+  async cloneDataset(datasetId) {
+    const meta = get().datasets.find((d) => d.id === datasetId);
+    const rows = await storage.loadRows(datasetId);
+    if (!meta || !rows) throw new Error('Jeu de données introuvable dans le stockage local.');
+    await get().addDataset(cloneMeta(meta, nanoid(10)), rows);
   },
 
   async removeComputedColumn(datasetId, columnId) {

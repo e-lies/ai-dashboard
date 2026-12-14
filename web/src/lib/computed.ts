@@ -20,9 +20,13 @@ export const SQL_TYPES: Record<ColumnType, string> = {
 export const baseColumns = (meta: Pick<DatasetMeta, 'columns'>) => meta.columns.filter((c) => !c.computed);
 export const computedColumns = (meta: Pick<DatasetMeta, 'columns'>) => meta.columns.filter((c) => c.computed);
 
-/** Prochain id libre (c0, c1…), jamais réutilisé tant que la colonne existe. */
-export function nextColumnId(meta: Pick<DatasetMeta, 'columns'>): string {
-  const max = meta.columns.reduce((m, c) => Math.max(m, Number(/^c(\d+)$/.exec(c.id)?.[1] ?? -1)), -1);
+/**
+ * Prochain id libre (c0, c1…). Les ids des colonnes supprimées ne sont jamais réutilisés : un widget devenu obsolète
+ * ne doit pas se mettre à pointer vers une autre colonne.
+ */
+export function nextColumnId(meta: Pick<DatasetMeta, 'columns'> & Partial<Pick<DatasetMeta, 'removedColumns'>>): string {
+  const ids = [...meta.columns, ...(meta.removedColumns ?? [])].map((c) => c.id);
+  const max = ids.reduce((m, id) => Math.max(m, Number(/^c(\d+)$/.exec(id)?.[1] ?? -1)), -1);
   return `c${max + 1}`;
 }
 

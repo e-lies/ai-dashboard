@@ -19,6 +19,7 @@ const K = {
   file: (folderId: string, path: string) => `watch:file:${folderId}\u0000${path}`,
   draft: (id: string) => `watch:draft:${id}`,
   pending: (datasetId: string) => `watch:pending:${datasetId}`,
+  removed: (datasetId: string, columnId: string) => `dataset:removed:${datasetId}:${columnId}`,
 };
 
 async function listByPrefix<T>(prefix: string): Promise<T[]> {
@@ -38,7 +39,13 @@ export const storage = {
   async deleteDataset(id: string) {
     await del(K.meta(id), store);
     await del(K.rows(id), store);
+    const removed = (await keys(store)).filter((k): k is string => typeof k === 'string' && k.startsWith(`dataset:removed:${id}:`));
+    await Promise.all(removed.map((k) => del(k, store)));
   },
+  /** Valeurs d'une colonne supprimée, conservées pour pouvoir la restaurer. */
+  saveRemovedValues: (datasetId: string, columnId: string, values: CellValue[]) => set(K.removed(datasetId, columnId), values, store),
+  loadRemovedValues: (datasetId: string, columnId: string) => get<CellValue[]>(K.removed(datasetId, columnId), store),
+  deleteRemovedValues: (datasetId: string, columnId: string) => del(K.removed(datasetId, columnId), store),
 
   saveDashboard: (d: DashboardSpec) => set(K.dash(d.id), d, store),
   listDashboards: () => listByPrefix<DashboardSpec>('dashboard:'),

@@ -34,8 +34,10 @@ export interface ColumnStats {
 export interface ColumnSchema {
   /** Identifiant stable et sûr pour SQL (c0, c1…). Les widgets s'y réfèrent. */
   id: string;
-  /** Libellé d'origine dans le fichier. */
+  /** Libellé affiché (au départ, l'en-tête du fichier). */
   name: string;
+  /** En-tête d'origine dans le fichier, si la colonne a été renommée : il sert à la retrouver dans les prochains fichiers. */
+  sourceName?: string;
   type: ColumnType;
   role: ColumnRole;
   /**
@@ -72,11 +74,38 @@ export interface DatasetMeta {
   sheetName?: string;
   rowCount: number;
   columns: ColumnSchema[];
+  /**
+   * Description générale du jeu (contexte, sens des colonnes, règles métier), rédigée par l'utilisateur et transmise
+   * à l'IA avec le schéma. Jamais de valeurs des données.
+   */
+  description?: string | null;
   createdAt: string;
   /** Date du dernier remplacement des données par un nouveau fichier. */
   updatedAt?: string;
+  /** Date de la dernière modification du schéma (colonnes renommées, retypées, supprimées ou ajoutées). */
+  schemaUpdatedAt?: string;
+  /**
+   * Colonnes supprimées du schéma : leur nom reste affiché dans les widgets et filtres devenus obsolètes, et elles peuvent
+   * être restaurées (avec leur id d'origine, ce qui rétablit ces widgets).
+   */
+  removedColumns?: RemovedColumn[];
   /** Fichier source dans un dossier surveillé : son remplacement met à jour les données. */
   watchedFile?: WatchedFileRef;
+}
+
+export interface RemovedColumn {
+  id: string;
+  name: string;
+  /** Définition de la colonne au moment de la suppression (absente pour les suppressions antérieures à la restauration). */
+  column?: ColumnSchema;
+  /** Position parmi les colonnes du fichier, pour la remettre à sa place. */
+  index?: number;
+  removedAt?: string;
+  /**
+   * Empreinte des lignes au moment de la suppression : ses valeurs, conservées à part, ne sont restaurables que tant que
+   * les lignes n'ont pas été remplacées par un nouveau fichier.
+   */
+  rowsStamp?: string;
 }
 
 export interface WatchedFileRef {

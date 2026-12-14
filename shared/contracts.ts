@@ -107,6 +107,8 @@ export const ChatPlanRequest = z
     question: z.string().min(1).max(2000),
     table: z.string().max(100),
     columns: z.array(ChatColumnContext).max(1000),
+    /** Description générale du jeu de données, rédigée par l'utilisateur (aucune valeur des données). */
+    datasetDescription: z.string().max(2000).nullable().default(null),
     history: z.array(ChatTurn).max(20).default([]),
     /** Filtres du dashboard déjà appliqués à la table : colonne et opérateur, sans les valeurs. Vide : jeu complet. */
     activeFilters: z.array(z.string().max(500)).max(50).default([]),
@@ -124,6 +126,8 @@ export const ColumnPlanRequest = z
   .object({
     table: z.string().max(100),
     columns: z.array(ChatColumnContext).max(1000),
+    /** Description générale du jeu de données, rédigée par l'utilisateur (aucune valeur des données). */
+    datasetDescription: z.string().max(2000).nullable().default(null),
     target: z.object({ name: z.string().min(1).max(100), type: columnType }).strict(),
     history: z.array(ChatTurn).max(20).default([]),
     /** Message de l'utilisateur : la description du calcul, puis ses précisions ou demandes de modification. */

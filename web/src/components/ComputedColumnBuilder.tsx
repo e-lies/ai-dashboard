@@ -87,6 +87,7 @@ export function ComputedColumnBuilder({ meta, onClose }: { meta: DatasetMeta; on
         const plan: ColumnPlanResponse = await api.columnPlan({
           table: tableName(meta.id),
           columns: schemaContext(meta),
+          datasetDescription: meta.description?.trim() || null,
           target: { name: name.trim(), type },
           history,
           request,

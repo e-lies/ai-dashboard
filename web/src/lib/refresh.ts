@@ -28,6 +28,9 @@ export interface ColumnMatch {
  * Retrouve chaque colonne du schéma parmi les en-têtes du fichier : nom identique d'abord,
  * puis à la casse, aux accents et aux espaces près. Chaque en-tête ne sert qu'une fois.
  */
+/** Noms sous lesquels une colonne peut figurer dans un fichier : son nom actuel, puis son en-tête d'origine. */
+const namesOf = (c: ColumnSchema) => (c.sourceName ? [c.name, c.sourceName] : [c.name]);
+
 export function matchColumns(headers: string[], columns: ColumnSchema[]): ColumnMatch {
   const used = new Set<number>();
   const find = (pred: (h: string) => boolean) => headers.findIndex((h, i) => !used.has(i) && pred(h));
@@ -35,7 +38,7 @@ export function matchColumns(headers: string[], columns: ColumnSchema[]): Column
 
   // Deux passes, pour qu'une correspondance exacte ne soit pas « volée » par une approximative.
   columns.forEach((c, k) => {
-    const i = find((h) => h.trim() === c.name.trim());
+    const i = find((h) => namesOf(c).some((n) => h.trim() === n.trim()));
     if (i >= 0) {
       indexes[k] = i;
       used.add(i);
@@ -43,7 +46,7 @@ export function matchColumns(headers: string[], columns: ColumnSchema[]): Column
   });
   columns.forEach((c, k) => {
     if (indexes[k]! >= 0) return;
-    const i = find((h) => normalizeText(h) === normalizeText(c.name));
+    const i = find((h) => namesOf(c).some((n) => normalizeText(h) === normalizeText(n)));
     if (i >= 0) {
       indexes[k] = i;
       used.add(i);

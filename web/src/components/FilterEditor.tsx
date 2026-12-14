@@ -1,6 +1,7 @@
 import type { ColumnSchema, DatasetMeta, Filter, FilterOp } from '../../../shared/types';
 import { parseInput } from '../lib/multiValue';
-import { OP_LABELS } from '../lib/sql';
+import { describeFilter, OP_LABELS } from '../lib/sql';
+import { filterIssue } from '../lib/validity';
 import { MultiValueSelect } from './MultiValueSelect';
 
 /** Opérateurs à plusieurs valeurs choisies dans une liste. */
@@ -53,7 +54,19 @@ export function FilterEditor({ meta, filters, onChange }: Props) {
     <div className="filters">
       {filters.map((f, i) => {
         const col = meta.columns.find((c) => c.id === f.columnId);
-        if (!col) return null;
+        const issue = filterIssue(f, meta);
+        if (!col) {
+          return (
+            <div className="filter-row filter-issue" key={i}>
+              <span>
+                Filtre ignoré : sa colonne n’existe plus ({describeFilter(f, meta)}).
+              </span>
+              <button className="icon" title="Retirer" onClick={() => onChange(filters.filter((_, j) => j !== i))}>
+                ×
+              </button>
+            </div>
+          );
+        }
         const listId = `vals-${col.id}`;
         return (
           <div className="filter-row" key={i}>
@@ -102,6 +115,7 @@ export function FilterEditor({ meta, filters, onChange }: Props) {
             <button className="icon" title="Retirer" onClick={() => onChange(filters.filter((_, j) => j !== i))}>
               ×
             </button>
+            {issue && <div className="filter-issue-note">Filtre ignoré : {issue}. Corrigez-le ou retirez-le.</div>}
           </div>
         );
       })}

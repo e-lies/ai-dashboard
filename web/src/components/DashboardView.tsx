@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DashboardSpec, DatasetMeta, WidgetSpec } from '../../../shared/types';
 import { HEIGHT_PX } from '../lib/layout';
+import { dashboardIssues } from '../lib/validity';
 import { exportDashboard, exportFileName, sensitiveFilterColumns } from '../lib/transfer';
 import { useApp } from '../store';
 import { ChatPanel, type ChatFocus } from './ChatPanel';
@@ -89,6 +90,20 @@ export function DashboardView({ dashboard, meta }: { dashboard: DashboardSpec; m
           <h4>Filtres du dashboard</h4>
           <FilterEditor meta={meta} filters={dashboard.globalFilters} onChange={(f) => setGlobalFilters(dashboard.id, f)} />
         </section>
+
+        {(() => {
+          const { widgets, filters } = dashboardIssues(dashboard, meta);
+          if (!widgets && !filters) return null;
+          const parts = [
+            widgets ? `${widgets} widget${widgets > 1 ? 's' : ''} obsolète${widgets > 1 ? 's' : ''}` : '',
+            filters ? `${filters} filtre${filters > 1 ? 's' : ''} ignoré${filters > 1 ? 's' : ''}` : '',
+          ].filter(Boolean);
+          return (
+            <p className="warn" role="status">
+              Le schéma du jeu de données a changé : {parts.join(' et ')}. Corrigez-les ou retirez-les.
+            </p>
+          );
+        })()}
 
         {dashboard.widgets.length === 0 && (
           <p className="muted">Aucun widget. Ajoutez-en un, ou épinglez une réponse du chatbot.</p>

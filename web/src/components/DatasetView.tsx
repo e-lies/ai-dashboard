@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DatasetMeta } from '../../../shared/types';
 import { fmtInt, fmtLines } from '../lib/format';
 import { readFile } from '../lib/ingest';
@@ -10,7 +10,41 @@ import { useApp } from '../store';
 import { SchemaEditor } from './SchemaEditor';
 import { ChatPanel } from './ChatPanel';
 import { ComputedColumnBuilder } from './ComputedColumnBuilder';
+import { SchemaChangeEditor } from './SchemaChangeEditor';
 import { DataTable } from './DataTable';
+
+export const DATASET_DESCRIPTION_MAX = 2000;
+
+/**
+ * Description générale du jeu, transmise à l'IA avec le schéma (chatbot et colonnes calculées) : contexte métier, sens
+ * des colonnes, règles de calcul. Enregistrée à la sortie du champ.
+ */
+function DatasetDescription({ value, onSave }: { value: string; onSave(v: string | null): void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <>
+      <textarea
+        className="dataset-description"
+        rows={3}
+        maxLength={DATASET_DESCRIPTION_MAX}
+        value={draft}
+        placeholder="Ex. : ventes des magasins du Québec, une ligne par transaction ; les montants incluent les taxes ; les retours ont un montant négatif."
+        aria-label="Description du jeu de données"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const clean = draft.trim().slice(0, DATASET_DESCRIPTION_MAX);
+          if (clean !== value.trim()) onSave(clean || null);
+          setDraft(clean);
+        }}
+      />
+      <p className="hint">
+        Transmise à l’IA avec le schéma, pour l’aider à comprendre les données (chatbot et colonnes calculées). N’y mettez
+        aucune donnée réelle ni renseignement personnel.
+      </p>
+    </>
+  );
+}
 
 export function DatasetView({ meta }: { meta: DatasetMeta }) {
   const {
@@ -20,11 +54,13 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
     createDashboard,
     addDashboard,
     removeComputedColumn,
+    cloneDataset,
     dashboards,
     setView,
   } = useApp();
   const dataVersion = useApp((s) => s.dataVersion);
   const [adding, setAdding] = useState(false);
+  const [editingSchema, setEditingSchema] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   // Relu à chaque rechargement des données (dataVersion) : erreurs de calcul des colonnes calculées.
   const errors = computedErrors(meta.id);
@@ -137,6 +173,12 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
               }}
             />
             <button
+              title="Créer une copie indépendante de ce jeu (schéma, colonnes calculées, description et données), sans ses dashboards"
+              onClick={() => void cloneDataset(meta.id).catch((e: Error) => setSchemaError(`Copie impossible : ${e.message}`))}
+            >
+              Cloner
+            </button>
+            <button
               className="danger"
               onClick={() =>
                 window.confirm('Supprimer ce jeu de données et ses dashboards ? Cette action est irréversible.') &&
@@ -237,9 +279,18 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
         )}
   
         <section className="card">
-          <div className="page-header">
-            <h4>Schéma</h4>
-          </div>
+          <h4>Description du jeu de données</h4>
+          <DatasetDescription
+            value={meta.description ?? ''}
+            onSave={(description) => updateDatasetMeta({ ...meta, description })}
+          />
+        </section>
+
+        {editingSchema ? (
+          <SchemaChangeEditor key={meta.id} meta={meta} onClose={() => setEditingSchema(false)} />
+        ) : (
+        <section className="card">
+          <h4>Schéma</h4>
           {schemaError && (
             <p className="error" role="alert">
               {schemaError}
@@ -262,9 +313,23 @@ export function DatasetView({ meta }: { meta: DatasetMeta }) {
             }}
           />
         </section>
-            <button className="primary" title="Ajouter une colonne calculée à partir des autres, décrite à l’IA" onClick={() => setAdding(!adding)}>
-                + Colonne calculée
-              </button>
+        )}
+        <div className="row schema-actions">
+          <button className="primary" disabled={editingSchema} title="Ajouter une colonne calculée à partir des autres, décrite à l’IA" onClick={() => setAdding(!adding)}>
+            + Colonne calculée
+          </button>
+          <button
+            className="accent"
+            disabled={editingSchema}
+            title="Renommer des colonnes, changer leur type, leur format de date, leur rôle ou leur description, en supprimer ou en ajouter depuis un fichier"
+            onClick={() => {
+              setAdding(false);
+              setEditingSchema(true);
+            }}
+          >
+            Modifier le schéma
+          </button>
+        </div>
         {adding && <ComputedColumnBuilder meta={meta} onClose={() => setAdding(false)} />}
   
         <section className="card">

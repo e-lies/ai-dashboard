@@ -2,6 +2,7 @@
  * Compilation d'une QuerySpec en SQL DuckDB, et validation des requêtes
  * générées par le chatbot.
  */
+import { usableFilters } from './validity';
 import type { ColumnSchema, DatasetMeta, Filter, GroupBy, Measure, QuerySpec } from '../../../shared/types';
 
 export const DEFAULT_GROUP_LIMIT = 10;
@@ -154,7 +155,7 @@ export function dashboardViewName(dashboardId: string): string {
 
 /** SQL de création de la vue filtrée d'un dashboard (instruction de confiance, jamais issue du LLM). */
 export function dashboardViewSql(dashboardId: string, meta: DatasetMeta, filters: Filter[]): string {
-  const conds = filters.filter(isComplete).map((f) => compileFilter(f, meta));
+  const conds = usableFilters(filters, meta, isComplete).map((f) => compileFilter(f, meta));
   const where = conds.length ? ` WHERE ${conds.join(' AND ')}` : '';
   return `CREATE OR REPLACE VIEW ${ident(dashboardViewName(dashboardId))} AS SELECT * FROM ${ident(tableName(meta.id))}${where}`;
 }
@@ -185,7 +186,7 @@ export function describeFilter(
   { hideSensitive = false, hideValues = false } = {},
 ): string {
   const col = meta.columns.find((c) => c.id === f.columnId);
-  const name = col?.name ?? f.columnId;
+  const name = col?.name ?? meta.removedColumns?.find((c) => c.id === f.columnId)?.name ?? f.columnId;
   const op = OP_LABELS[f.op];
   if (f.op === 'isNull' || f.op === 'notNull') return `${name} ${op}`;
   if (hideValues) return `${name} ${f.op === 'between' ? 'entre deux bornes' : op} (valeurs non communiquées)`;
@@ -197,7 +198,7 @@ export function describeFilter(
 }
 
 export function compileQuery(spec: QuerySpec, meta: DatasetMeta, globalFilters: Filter[] = []): CompiledQuery {
-  const filters = [...globalFilters, ...spec.filters].filter(isComplete).map((f) => compileFilter(f, meta));
+  const filters = usableFilters([...globalFilters, ...spec.filters], meta, isComplete).map((f) => compileFilter(f, meta));
   const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
   const base = `base AS (SELECT * FROM ${ident(tableName(meta.id))} ${where})`;
 

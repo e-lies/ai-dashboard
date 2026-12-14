@@ -4,6 +4,7 @@ import { DataTable } from './components/DataTable';
 import { DatasetView } from './components/DatasetView';
 import { FoldersView } from './components/FoldersView';
 import { ImportWizard } from './components/ImportWizard';
+import { useNavCollapsed } from './lib/navState';
 import { SCAN_INTERVAL_MS, useWatch } from './lib/watcher';
 import { useApp } from './store';
 
@@ -14,6 +15,7 @@ export function App() {
   const { ready, init, datasets, dashboards, view, setView } = useApp();
   const watch = useWatch();
   const [homeDatasetId, setHomeDatasetId] = useState<string | null>(null);
+  const nav = useNavCollapsed(view, dashboards);
 
   useEffect(() => {
     void init();
@@ -91,6 +93,9 @@ export function App() {
     );
   }
 
+  // Dashboard dont le jeu de données n'existe plus (ne devrait pas arriver : ils sont supprimés avec leur jeu).
+  const orphans = dashboards.filter((x) => !datasets.some((d) => d.id === x.datasetId));
+
   return (
     <div className="app">
       <nav className="sidebar">
@@ -99,17 +104,70 @@ export function App() {
           + Importer
         </button>
 
-        <h5>Jeux de données</h5>
+        <h5>Jeux de données et dashboards</h5>
         {datasets.length === 0 && <p className="muted small">Aucun</p>}
-        {datasets.map((d) => (
-          <button
-            key={d.id}
-            className={`nav-item${view.kind === 'dataset' && view.id === d.id ? ' active' : ''}`}
-            onClick={() => setView({ kind: 'dataset', id: d.id })}
-          >
-            {d.name}
-          </button>
-        ))}
+        {datasets.map((d) => {
+          // Les dashboards apparaissent sous le jeu de données qu'ils utilisent.
+          const children = dashboards.filter((x) => x.datasetId === d.id);
+          // Accordéon : l'état replié ou déplié de chaque jeu est mémorisé dans ce navigateur.
+          const open = !nav.collapsed.has(d.id);
+          return (
+            <div key={d.id} className="nav-group">
+              <div className="nav-head">
+                <button
+                  className="nav-toggle"
+                  disabled={!children.length}
+                  aria-expanded={children.length ? open : undefined}
+                  aria-label={`${open ? 'Replier' : 'Déplier'} les dashboards de ${d.name}`}
+                  title={children.length ? (open ? 'Replier' : 'Déplier') : 'Aucun dashboard'}
+                  onClick={() => nav.toggle(d.id)}
+                >
+                  {children.length ? (open ? '▾' : '▸') : ''}
+                </button>
+                <button
+                  className={`nav-item${view.kind === 'dataset' && view.id === d.id ? ' active' : ''}`}
+                  title={d.name}
+                  onClick={() => setView({ kind: 'dataset', id: d.id })}
+                >
+                  {d.name}
+                </button>
+                {!open && children.length > 0 && (
+                  <span className="nav-count" title={`${children.length} dashboard${children.length > 1 ? 's' : ''}`}>
+                    {children.length}
+                  </span>
+                )}
+              </div>
+              {open && children.length > 0 && (
+                <div className="nav-children" role="group" aria-label={`Dashboards de ${d.name}`}>
+                  {children.map((x) => (
+                    <button
+                      key={x.id}
+                      className={`nav-item child${view.kind === 'dashboard' && view.id === x.id ? ' active' : ''}`}
+                      title={x.name}
+                      onClick={() => setView({ kind: 'dashboard', id: x.id })}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {orphans.length > 0 && (
+          <>
+            <h5>Dashboards sans jeu de données</h5>
+            {orphans.map((x) => (
+              <button
+                key={x.id}
+                className={`nav-item${view.kind === 'dashboard' && view.id === x.id ? ' active' : ''}`}
+                onClick={() => setView({ kind: 'dashboard', id: x.id })}
+              >
+                {x.name}
+              </button>
+            ))}
+          </>
+        )}
 
         {watch.drafts.length > 0 && (
           <>
@@ -126,18 +184,6 @@ export function App() {
             ))}
           </>
         )}
-
-        <h5>Dashboards</h5>
-        {dashboards.length === 0 && <p className="muted small">Aucun</p>}
-        {dashboards.map((d) => (
-          <button
-            key={d.id}
-            className={`nav-item${view.kind === 'dashboard' && view.id === d.id ? ' active' : ''}`}
-            onClick={() => setView({ kind: 'dashboard', id: d.id })}
-          >
-            {d.name}
-          </button>
-        ))}
 
         <h5>Surveillance</h5>
         <button

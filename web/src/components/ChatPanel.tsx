@@ -34,6 +34,7 @@ import { ensureDashboardView, runUntrustedSql } from '../lib/db';
 import { looksEmpty, replaceSqlLiteral } from '../lib/fuzzy';
 import { dashboardViewName, describeFilter, isComplete, tableName } from '../lib/sql';
 import { storage } from '../lib/storage';
+import { usableFilters } from '../lib/validity';
 import { checkLiterals } from '../lib/valueMatch';
 import { useApp } from '../store';
 import { ResultView } from './ResultView';
@@ -275,7 +276,8 @@ export function ChatPanel({
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
 
-  const filters = (dashboard?.globalFilters ?? []).filter(isComplete);
+  // Un filtre qui ne correspond plus au schéma (colonne supprimée…) est ignoré, comme dans les widgets.
+  const filters = usableFilters(dashboard?.globalFilters ?? [], meta, isComplete);
   const filterLabels = filters.map((f) => describeFilter(f, meta));
 
   /** Prépare la table interrogée selon les filtres actifs du dashboard au moment de la question. */
@@ -300,6 +302,7 @@ export function ChatPanel({
         table: scope.table,
         activeFilters: scope.activeFilters,
         columns: schemaContext(meta),
+        datasetDescription: meta.description?.trim() || null,
         history,
         previousError,
       });

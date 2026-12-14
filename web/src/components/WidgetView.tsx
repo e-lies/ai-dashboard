@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DatasetMeta, Filter, QueryResult, SortSpec, WidgetSpec } from '../../../shared/types';
 import { ensureDashboardView, runSpec, runUntrustedSql } from '../lib/db';
 import { dashboardViewName } from '../lib/sql';
+import { widgetIssues } from '../lib/validity';
 import { useApp } from '../store';
 import { ResultView } from './ResultView';
 
@@ -38,10 +39,14 @@ export function WidgetView({ widget, meta, globalFilters = [], height, showSql, 
   const query = specTable ? { ...widget.query, sort: sort ? [sort] : undefined } : widget.query;
   const changeSort = (s: SortSpec | null) => (onSortChange ? onSortChange(s) : setLocalSort(s));
 
+  // Widget qui ne correspond plus au schéma (colonne supprimée, type modifié…) : il n'est pas calculé.
+  const issues = widgetIssues(widget, meta);
+
   // La spec est sérialisée pour ne relancer la requête que si elle change réellement.
-  const key = JSON.stringify([query, widget.sql, globalFilters, dataVersion]);
+  const key = JSON.stringify([query, widget.sql, globalFilters, dataVersion, issues]);
 
   useEffect(() => {
+    if (issues.length) return;
     let cancelled = false;
     setState((s) => ({ ...s, loading: true }));
     (async () => {
@@ -62,6 +67,19 @@ export function WidgetView({ widget, meta, globalFilters = [], height, showSql, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, meta]);
 
+  if (issues.length) {
+    return (
+      <div className="obsolete" role="status">
+        <strong>Widget obsolète</strong> : le schéma du jeu de données a changé.
+        <ul>
+          {issues.map((i) => (
+            <li key={i}>{i.charAt(0).toUpperCase() + i.slice(1)}.</li>
+          ))}
+        </ul>
+        <span className="small">Modifiez-le (✎) ou retirez-le (×).</span>
+      </div>
+    );
+  }
   if (state.error) return <p className="error">{state.error}</p>;
   if (!state.result) return <p className="muted">Calcul en cours…</p>;
 
