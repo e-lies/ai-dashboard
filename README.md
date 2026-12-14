@@ -11,6 +11,28 @@ npm run dev            # Vite (5176, fixe) + proxy API (8787)
 npm test
 ```
 
+### Avec pm2
+
+pm2 fait tourner la version compilée en continu et la relance en cas d'arrêt. Il s'installe une fois, globalement : `npm install -g pm2`.
+
+```bash
+npm run pm2:start    # compile, puis démarre (ou redémarre) l'API et l'interface
+npm run pm2:logs     # journaux des deux processus
+npm run pm2:stop     # arrête sans retirer de pm2
+npm run pm2:delete   # retire les deux processus de pm2
+```
+
+La configuration est dans `ecosystem.config.cjs`. On y trouve deux processus :
+
+- `tq-dashboard-api` : l'API, lancée par Node avec le chargeur tsx, sans rechargement à chaud.
+- `tq-dashboard-web` : `vite preview`, qui sert `dist/` et redirige `/api` vers l'API.
+
+L'interface utilise le même port et le même hôte qu'en développement (`WEB_PORT`, 5176). Elle retrouve donc les mêmes données dans le navigateur. Pour la même raison, `npm run dev` et pm2 ne peuvent pas tourner en même temps : le second refuse de démarrer, car le port est pris.
+
+Après une modification du code, relancez `npm run pm2:start` pour recompiler et redémarrer. Une modification du `.env` demande aussi ce redémarrage.
+
+Pour un redémarrage automatique avec Windows, enregistrez la liste des processus avec `pm2 save`. Faites ensuite exécuter `pm2 resurrect` à l'ouverture de session, par exemple dans le Planificateur de tâches. La commande `pm2 startup` ne fonctionne pas sous Windows.
+
 ## Architecture
 
 ```

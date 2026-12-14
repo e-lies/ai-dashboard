@@ -9,6 +9,11 @@
     "dev:web": "vite",
     "dev:api": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "pm2:start": "npm run build && pm2 startOrRestart ecosystem.config.cjs",
+    "pm2:stop": "pm2 stop ecosystem.config.cjs",
+    "pm2:delete": "pm2 delete ecosystem.config.cjs",
+    "pm2:logs": "pm2 logs /tq-dashboard/ --lines 100",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run"
   },

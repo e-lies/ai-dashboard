@@ -19,6 +19,14 @@ export default defineConfig(({ mode }) => {
       // Le frontend n'appelle jamais le LLM directement : tout passe par le proxy.
       proxy: { '/api': `http://0.0.0.0:${apiPort}` },
     },
+    // `vite preview` sert la version compilée (dist/) ; c'est ce que lance pm2.
+    // Même port et même hôte qu'en développement, pour garder la même origine et donc les mêmes données.
+    preview: {
+      host: '0.0.0.0',
+      port: webPort,
+      strictPort: true,
+      proxy: { '/api': `http://0.0.0.0:${apiPort}` },
+    },
     optimizeDeps: {
       // DuckDB-WASM charge ses propres workers et fichiers .wasm.
       exclude: ['@duckdb/duckdb-wasm'],
